@@ -69,6 +69,10 @@ def add_home(dist: str) -> None:
     # search engines: crawl rules (the API paths stay out) and the page list
     for f in ("robots.txt", "sitemap.xml"):
         shutil.copy(os.path.join(SITE, f), dist)
+    # the demo video page (/video/): its mp4 is built locally and git-ignored
+    vid = os.path.join(SITE, "video")
+    if os.path.isdir(vid):
+        shutil.copytree(vid, os.path.join(dist, "video"), dirs_exist_ok=True)
     for f in ("hero.webp", "hero-960.webp", "fonts/archivo-latin-standard-normal.woff2",
               "fonts/ibm-plex-mono-latin-500-normal.woff2", "fonts/OFL-Archivo.txt", "fonts/OFL-IBM-Plex-Mono.txt"):
         shutil.copy(os.path.join(SITE, "assets", "web", f), os.path.join(web, f))

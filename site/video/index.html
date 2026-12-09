@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NC Recon demo: damage assessment for North Carolina counties</title>
+<meta name="description" content="A 100-second demo of NC Recon: county building baseline, live conditions, building-level damage from imagery, phone field reports, the EOC brief and the FEMA damage packet. Free and open source.">
+<link rel="canonical" href="https://ncrecon.com/video/">
+<meta property="og:type" content="video.other">
+<meta property="og:url" content="https://ncrecon.com/video/">
+<meta property="og:title" content="NC Recon in 100 seconds">
+<meta property="og:description" content="Damage assessment for North Carolina counties, from imagery and phone photos to the FEMA damage packet. Free and open source.">
+<meta property="og:image" content="https://ncrecon.com/video/thumb.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<style>
+/* Hallmark · page: video · theme: NC Recon home tokens */
+@font-face { font-family: "Archivo"; src: url("/assets/web/fonts/archivo-latin-standard-normal.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/assets/web/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+:root {
+  --night: #0F0E0C; --ivory: #F5F3EE; --muted: #8A867C; --line-dark: #2C2A25; --signal: #FF5A1F;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+* { box-sizing: border-box }
+html, body { overflow-x: clip }
+body { margin: 0; background: var(--night); color: var(--ivory); font: 400 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 28px 24px 64px }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ivory); text-decoration: none; font: 600 15px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap }
+.brand img { width: 28px; height: 28px; border-radius: 6px }
+h1 { font: 700 clamp(30px, 5vw, 52px)/1.05 var(--display); letter-spacing: -.01em; margin: 40px 0 10px; overflow-wrap: anywhere }
+.lede { color: #C9C5BB; max-width: 62ch; margin: 0 0 26px }
+figure { margin: 0 }
+video { display: block; width: 100%; height: auto; background: #000; border: 1px solid var(--line-dark) }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 26px 0 0 }
+.btn { display: inline-flex; align-items: center; height: 50px; padding: 0 24px; white-space: nowrap; font: 600 16px/1 var(--display); color: var(--night); background: var(--ivory); text-decoration: none; border: 1px solid var(--ivory) }
+.btn:hover, .btn:focus-visible { background: var(--signal); border-color: var(--signal) }
+.btn-line { background: transparent; color: var(--ivory); border-color: #5A564D }
+.btn-line:hover, .btn-line:focus-visible { background: var(--ivory); color: var(--night); border-color: var(--ivory) }
+a:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px }
+.fine { margin-top: 34px; color: var(--muted); font-size: 14px; max-width: 75ch }
+.fine a { color: #C9C5BB }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/"><img src="/logo.svg" alt="">NC Recon</a>
+    <a class="btn btn-line" href="/app/">Open the app</a>
+  </header>
+  <h1>NC Recon in 100 seconds</h1>
+  <p class="lede">What it is, what it is built on, and every part of it on the real app: the county building baseline, the live map, damage from imagery, phone reports, the EOC brief and the FEMA damage packet.</p>
+  <figure>
+    <video controls playsinline preload="metadata" poster="/video/thumb.jpg">
+      <source src="/video/ncrecon_demo.mp4" type="video/mp4">
+    </video>
+  </figure>
+  <div class="actions">
+    <a class="btn" href="/app/">Open the app</a>
+    <a class="btn btn-line" href="mailto:ma.eddy.work@gmail.com?subject=NC%20Recon%20for%20our%20county">Ask for a live run</a>
+  </div>
+  <p class="fine">Decision support, not an official damage assessment: verify on the ground. Building views show Swannanoa (Buncombe County) after Hurricane Helene; the debris and reimbursement screen shows exercise data. Imagery: NC OneMap. Photo: Civil Air Patrol / FEMA. Map data © OpenStreetMap contributors, © CARTO. Music: "What Does Anybody Know About Anything" by Chris Zabriskie, from the album Direct to Video, licensed under <a href="https://creativecommons.org/licenses/by/4.0/">Creative Commons Attribution 4.0</a>.</p>
+</div>
+</body>
+</html>

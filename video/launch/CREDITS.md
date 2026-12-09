@@ -192,3 +192,31 @@ Script and study notes: [SCRIPT_v5.md](SCRIPT_v5.md). Built by `fetch_v5_goes.py
 | 893 buildings, 88 seconds | `swannanoa.geojson`, `runtime_sec` 88.3 |
 | Destroyed, 76% | `site/assets/terrain/layers.json` `anatomy` |
 | 96%; precision 95.7%, recall 94.2%; 2,246 buildings | `docs/model/MODEL_CARD.md` |
+
+---
+
+# County demo (100 s, 2026-12-09)
+
+Built by `capture_demo.py` (screens from a scratch copy of the live data, open
+access, nothing written to the live server), `compose_demo.py`, `render.py
+--html composition_demo.html --out picture_demo.mp4`, then a 100 s music bed
+(loudness-normalised, faded) muxed with ffmpeg. Published at
+https://ncrecon.com/video/ (`site/video/`, the mp4 is git-ignored).
+
+| Material | Source | Licence / terms |
+|---|---|---|
+| App screens | The product, captured from the scratch copy; building views Swannanoa (TUNE) only; the Recovery screen shows an incident named "exercise-tabletop" seeded on the scratch server, labelled as exercise data on screen | Project; basemap © OpenStreetMap contributors, CARTO |
+| Opening photo | Civil Air Patrol oblique, Hurricane Helene (`assets/cap/3e4341f10f55e585.jpg`, FEMA `fema-cap-imagery`) | Credit Civil Air Patrol / FEMA |
+| Imagery in the before/after wipe | NC OneMap 2020-2023 orthoimagery and Orthoimagery_Helene_2025 | Credit NC OneMap / NC Collaboratory |
+| Music | "What Does Anybody Know About Anything" by Chris Zabriskie, album Direct to Video | CC BY 4.0; credit on the video page |
+| Type | Archivo, IBM Plex Mono | SIL OFL 1.1 |
+
+Figures on screen: 850,000 labeled buildings from 19 disasters (xBD, the
+training set of the xView2 baseline model used as E1; MODEL_CARD.md);
+16,933,535 records (`run.py corpus-stats`); 24 sources (`/ops/health`);
+120,341 Buncombe buildings (baseline 37021); about 806 Major or Destroyed
+across 8 Helene areas (sum of expected counts); 893 buildings, 88 s
+(`swannanoa.geojson` runtime_sec 88.3); 298 to review, about 144 displaced
+(Swannanoa Review and People tabs); Buncombe 11 disasters, 1,194 claims,
+$104.1M (County History, OpenFEMA). The FEMA line quotes the July 2025 PDA
+Guide.

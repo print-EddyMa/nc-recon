@@ -101,3 +101,6 @@ docs/strategy/
 docs/outreach/
 research_notes/
 reports/Groma launchable product ideas.md
+
+# demo video for /video/ (20 MB, rebuilt by video/launch/compose_demo.py + render.py)
+site/video/*.mp4
