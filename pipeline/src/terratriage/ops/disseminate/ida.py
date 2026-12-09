@@ -16,7 +16,9 @@ Database file". Contents (exports/<area>_ida/):
   README.txt
 
 Rules:
-* A home's level is always its remote call. FEMA's "inaccessible" means no
+* A home's level is its confirmed field call when an inspector filed one
+  (field.py; assessment type "Field", with the remote call in the narrative),
+  otherwise its remote call. FEMA's "inaccessible" means no
   route to the home, so it is reported as a separate count and column, never
   in place of a damage level (the guide: "If the damage is viewable at the
   time of assessment, the appropriate damage category should be assigned").
@@ -124,6 +126,9 @@ def build(area: str, out_dir: str | None = None) -> dict[str, Any]:
         raise FileNotFoundError(f"no assessment for {area}")
     if not fc["features"]:
         raise ValueError("this assessment found no structures, so there is no IDA to build")
+    from ..field import overlay
+
+    overlay(area, fc["features"])
     responder = (_load(f"{area}.responder.json") or {}).get("structures") or {}
     rsp = _load(f"{area}.response.json")
     layers = _load(f"{area}.response.layers.json")
@@ -154,17 +159,19 @@ def build(area: str, out_dir: str | None = None) -> dict[str, Any]:
     by = Counter((r["level_of_damage_assessed"] or "not_assessed", r["choose_the_type_of_dwelling"]) for r in ia)
     expected = defaultdict(float)
     for r in ia:
+        pp = props[r["ncr_id"]]
         for c in FEMA:
-            expected[c] += (props[r["ncr_id"]].get("damage_probs") or {}).get(c) or 0.0
+            expected[c] += (float(c == pp["field_level"]) if pp.get("field_level")
+                            else (pp.get("damage_probs") or {}).get(c) or 0.0)
     lvl_total = {lv: sum(n for (l2, _d), n in by.items() if l2 == lv) for lv in LEVELS + ("not_assessed",)}
     inacc_known = sum(r["ncr_access"] == "inaccessible: no road out" for r in ia)
     inacc_debris = sum(r["ncr_access"] == "inaccessible if debris blocks roads" for r in ia)
     severe_mh = sum(n for (lv, d), n in by.items() if d == "manufactured_home" and lv in ("major", "destroyed"))
     severe = lvl_total["major"] + lvl_total["destroyed"]
     review = sum(r["ncr_needs_review"] == "yes" for r in ia)
-    business = Counter(p.get("damage_level") for p in props.values()
+    business = Counter(p.get("field_level") or p.get("damage_level") for p in props.values()
                        if str(p.get("occupancy") or "").upper().startswith(("COM", "IND", "AGR"))
-                       and p.get("damage_level") in ("affected", "minor", "major", "destroyed"))
+                       and (p.get("field_level") or p.get("damage_level")) in ("affected", "minor", "major", "destroyed"))
     streets = _streets(layers)
     sectors = sorted((rsp or {}).get("sectors") or [], key=lambda s: s.get("priority", 99))
     clusters = acc.get("isolated_clusters") or []

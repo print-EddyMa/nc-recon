@@ -66,7 +66,10 @@ export interface NCPointProps {
     | "camera"
     | "closure"
     | "fire"
-    | "flow";
+    | "flow"
+    | "ero"
+    | "tfr"
+    | "aircraft";
   title: string;
   detail?: string;
   /** -1 = offline/no-data, 0 = normal, 1 = watch, 2 = elevated, 3 = severe */
@@ -75,6 +78,12 @@ export interface NCPointProps {
   category?: string; // flood category / alert event / storm classification
   url?: string;
   time?: number | null;
+  /** aircraft only: heading in degrees, helicopter flag, emergency kind */
+  track?: number | null;
+  heli?: boolean;
+  emergency?: string | null;
+  /** excessive rainfall outlook only: 1, 2 or 3 days out */
+  day?: number;
 }
 
 export type NCPointFC = GeoJSON.FeatureCollection<GeoJSON.Point, NCPointProps>;
@@ -301,6 +310,26 @@ export const ncFloodForecasts = () => memoFeed("flood", _ncFloodForecasts);
 
 async function _ncAlerts(): Promise<NCResult<NCGeomFC>> {
   const now = Date.now();
+  // the server's composed feed fills in zone geometry for the alerts NWS sends
+  // without a polygon (most winter, wind and heat products)
+  if (API_URL) {
+    try {
+      const r = await fetch(`${API_URL}/feed/alerts`, { signal: AbortSignal.timeout(30000) });
+      if (r.ok && !r.headers.get("X-Stale")) {
+        const data = (await r.json()) as NCGeomFC;
+        if (Array.isArray(data.features))
+          return {
+            data,
+            stale: false,
+            source: "NWS · active alerts",
+            fetchedAt: now,
+            headline: alertHeadline(data.features),
+          };
+      }
+    } catch {
+      /* fall through to the pass-through feed */
+    }
+  }
   try {
     const r = await feedFetch("nws", NWS_URL, {
       headers: { Accept: "application/geo+json" },
@@ -863,6 +892,29 @@ export const ncStreamflow = () => memoFeed("streamflow", _ncStreamflow);
 // --------------------------------------------------------------------------- //
 async function _ncFires(): Promise<NCResult<NCPointFC>> {
   const now = Date.now();
+  // the server reads FIRMS's keyless 24 h files (NOAA-20 and NOAA-21 VIIRS)
+  if (API_URL) {
+    try {
+      const r = await fetch(`${API_URL}/feed/fires`, { signal: AbortSignal.timeout(30000) });
+      if (r.ok && !r.headers.get("X-Stale")) {
+        const data = (await r.json()) as NCPointFC;
+        if (Array.isArray(data.features)) {
+          const n = data.features.length;
+          return {
+            data,
+            stale: false,
+            disabled: n === 0,
+            reason: n === 0 ? "No fire detections in or near NC in the past 24 hours." : undefined,
+            source: "NASA FIRMS · VIIRS, past 24 h",
+            fetchedAt: now,
+            headline: n ? `${n} in past 24 h` : undefined,
+          };
+        }
+      }
+    } catch {
+      /* fall through to the browser key path */
+    }
+  }
   const key = getSetting("firmsKey") || import.meta.env.VITE_FIRMS_KEY;
   if (!key) {
     return {
@@ -941,6 +993,102 @@ export const ncFires = () =>
     `fires:${getSetting("firmsKey") || import.meta.env.VITE_FIRMS_KEY || ""}`,
     _ncFires,
   );
+
+// --------------------------------------------------------------------------- //
+// Live watch floor (server-composed, no browser access to the upstreams):
+// WPC excessive rainfall outlook, FAA flight restrictions, aircraft, cameras.
+// --------------------------------------------------------------------------- //
+async function serverFeed<T extends { features: unknown[] }>(name: string): Promise<T | null> {
+  if (!API_URL) return null;
+  try {
+    const r = await fetch(`${API_URL}/feed/${name}`, { signal: AbortSignal.timeout(30000) });
+    if (!r.ok || r.headers.get("X-Stale")) return null;
+    const d = (await r.json()) as T;
+    return Array.isArray(d.features) ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+async function _ncEro(): Promise<NCResult<NCGeomFC>> {
+  const now = Date.now();
+  const d = await serverFeed<NCGeomFC>("ero");
+  if (!d)
+    return {
+      data: emptyGeom(),
+      stale: false,
+      disabled: true,
+      reason: "Needs the NC Recon server for the Weather Prediction Center outlook.",
+      source: "NOAA WPC · unavailable",
+      fetchedAt: now,
+    };
+  const days = new Set(d.features.map((f) => f.properties.day));
+  const top = d.features.reduce<NCGeomFC["features"][number] | null>(
+    (m, f) => (!m || f.properties.severity > m.properties.severity ? f : m),
+    null,
+  );
+  return {
+    data: d,
+    stale: false,
+    disabled: d.features.length === 0,
+    reason: d.features.length === 0 ? "No excessive rainfall risk over NC in days 1 to 3." : undefined,
+    source: "NOAA WPC · excessive rainfall outlook",
+    fetchedAt: now,
+    headline: d.features.length
+      ? `${top?.properties.category ?? "Some"} risk, ${days.size} day${days.size > 1 ? "s" : ""}`
+      : undefined,
+  };
+}
+export const ncEro = () => memoFeed("ero", _ncEro);
+
+async function _ncTfr(): Promise<NCResult<NCGeomFC>> {
+  const now = Date.now();
+  const d = await serverFeed<NCGeomFC>("tfr");
+  if (!d)
+    return {
+      data: emptyGeom(),
+      stale: false,
+      disabled: true,
+      reason: "Needs the NC Recon server for the FAA flight restriction list.",
+      source: "FAA TFR · unavailable",
+      fetchedAt: now,
+    };
+  return {
+    data: d,
+    stale: false,
+    disabled: d.features.length === 0,
+    reason: d.features.length === 0 ? "No temporary flight restrictions over NC now." : undefined,
+    source: "FAA · temporary flight restrictions",
+    fetchedAt: now,
+    headline: d.features.length ? `${d.features.length} active` : undefined,
+  };
+}
+export const ncTfr = () => memoFeed("tfr", _ncTfr);
+
+export type AircraftFC = NCPointFC & { helicopters?: number; emergencies?: number; radius_nm?: number };
+
+/** Aircraft within `nm` of a point (server relay of adsb.lol, cached ~12 s). */
+export async function ncAircraft(lon: number, lat: number, nm: number): Promise<AircraftFC | null> {
+  if (!API_URL) return null;
+  try {
+    const q = `lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}&nm=${Math.round(nm)}`;
+    const r = await fetch(`${API_URL}/feed/aircraft?${q}`, { signal: AbortSignal.timeout(15000) });
+    if (!r.ok || r.headers.get("X-Stale")) return null;
+    const d = (await r.json()) as AircraftFC;
+    return Array.isArray(d.features) ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A DriveNC camera still for a camera feature id ("camera-4020"), through the
+ * server when there is one. `bust` changes the URL so the image refreshes. */
+export function cameraStillUrl(featureId: string, bust = 0): string | null {
+  const m = /(\d{1,7})$/.exec(featureId);
+  if (!m) return null;
+  const q = bust ? `?t=${bust}` : "";
+  return API_URL ? `${API_URL}/feed/camera/${m[1]}.jpg${q}` : `https://www.drivenc.gov/map/Cctv/${m[1]}${q}`;
+}
 
 // --------------------------------------------------------------------------- //
 // E9. OpenFEMA federally-declared disasters in NC. Open, keyless, CORS-enabled.

@@ -17,11 +17,14 @@ const Ops = lazy(() => import("./screens/Ops"));
 const NCDashboard = lazy(() => import("./screens/NCDashboard"));
 const Help = lazy(() => import("./screens/Help"));
 const Verify = lazy(() => import("./screens/Verify"));
+const Field = lazy(() => import("./screens/Field"));
+const County = lazy(() => import("./screens/County"));
 const Record = lazy(() => import("./screens/Record"));
 const Check = lazy(() => import("./screens/Check"));
 const IndexPage = lazy(() => import("./screens/IndexPage"));
+const Sources = lazy(() => import("./screens/Sources"));
 
-type Screen = "ops" | "conditions" | "verify" | "help";
+type Screen = "ops" | "field" | "county" | "conditions" | "verify" | "help" | "sources";
 
 /** Pages for the public and for owners: no operator chrome around them. */
 function publicPage(): { kind: "record"; token: string } | { kind: "check" | "index" } | null {
@@ -40,11 +43,16 @@ function parseHash(): { screen: Screen; area: string | null } {
   if (h.startsWith("#/conditions")) return { screen: "conditions", area: null };
   if (h.startsWith("#/help")) return { screen: "help", area: null };
   if (h.startsWith("#/verify")) return { screen: "verify", area: null };
+  if (h.startsWith("#/field")) return { screen: "field", area: null };
+  if (h.startsWith("#/county")) return { screen: "county", area: null };
+  if (h.startsWith("#/sources")) return { screen: "sources", area: null };
   return { screen: "ops", area: null };
 }
 
 const NAV: { id: Screen; label: string; icon: IconName; hint: string }[] = [
   { id: "ops", label: "Assess", icon: "map", hint: "Damage assessments: areas, review, exports" },
+  { id: "field", label: "Field", icon: "pin", hint: "Photo reports from the field" },
+  { id: "county", label: "County", icon: "file", hint: "Baseline, debris and reimbursement, team keys" },
   { id: "verify", label: "Verify", icon: "check", hint: "Blind checks of uncertain calls" },
   { id: "conditions", label: "Conditions", icon: "signal", hint: "Live rivers, alerts, power, shelters, storms" },
   { id: "help", label: "Help", icon: "book", hint: "How to read and use every output" },
@@ -135,12 +143,12 @@ function Console() {
                   aria-current={on ? "page" : undefined}
                   title={n.hint}
                   aria-label={n.label}
-                  className={`relative inline-flex items-center gap-1.5 px-2 text-[13px] sm:px-3 sm:text-sm ${
+                  className={`relative inline-flex items-center gap-1.5 px-2 text-[13px] lg:px-3 lg:text-sm ${
                     on ? "font-semibold text-ink" : "text-ink-dim hover:text-ink"
                   }`}
                 >
-                  <Icon name={n.icon} className={`min-[400px]:max-sm:hidden ${on ? "text-accent" : ""}`} />
-                  <span className="max-[399px]:sr-only">{n.label}</span>
+                  <Icon name={n.icon} className={on ? "text-accent" : ""} />
+                  <span className="max-lg:sr-only">{n.label}</span>
                   {on && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-t bg-accent" aria-hidden />}
                 </button>
               );
@@ -174,9 +182,24 @@ function Console() {
                 )}
               </ErrorBoundary>
             )}
+            {screen === "field" && (
+              <ErrorBoundary label="Field">
+                <Field />
+              </ErrorBoundary>
+            )}
+            {screen === "county" && (
+              <ErrorBoundary label="County">
+                <County />
+              </ErrorBoundary>
+            )}
             {screen === "verify" && (
               <ErrorBoundary label="Verify">
                 <Verify />
+              </ErrorBoundary>
+            )}
+            {screen === "sources" && (
+              <ErrorBoundary label="Sources">
+                <Sources />
               </ErrorBoundary>
             )}
             {screen === "help" && (
@@ -214,23 +237,25 @@ function Console() {
 /** The standing disclaimer: in full on wide screens; on a phone one line,
  * with the full text a tap away. */
 function Disclaimer() {
-  const [open, setOpen] = useState(false);
+  // shown in full for a few seconds, then shrinks to a short line; the full
+  // text is one click away (and always in the tooltip)
+  const [open, setOpen] = useState(true);
+  useEffect(() => {
+    const t = window.setTimeout(() => setOpen(false), 8000);
+    return () => window.clearTimeout(t);
+  }, []);
   return (
-    <span className="inline-flex min-w-0 flex-1 items-start gap-1.5 sm:flex-none">
+    <button
+      className="inline-flex min-w-0 items-start gap-1.5 text-left hover:text-ink"
+      onClick={() => setOpen((v) => !v)}
+      aria-expanded={open}
+      title={DISCLAIMER}
+    >
       <Icon name="shield" className="mt-px h-3.5 w-3.5 text-st-warn" />
-      <span className={`min-w-0 text-ink ${open ? "" : "max-sm:truncate"}`}>
-        <span className="sm:hidden">{open ? DISCLAIMER : "Decision support, not an official assessment."}</span>
-        <span className="max-sm:hidden">{DISCLAIMER}</span>
+      <span className={`min-w-0 ${open ? "text-ink" : "truncate text-ink-faint"}`}>
+        {open ? DISCLAIMER : "Decision support"}
       </span>
-      <button
-        className="shrink-0 text-ink-faint hover:text-ink sm:hidden"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-label={open ? "Show less" : "Read the full disclaimer"}
-      >
-        <Icon name={open ? "x" : "info"} className="h-3.5 w-3.5" />
-      </button>
-    </span>
+    </button>
   );
 }
 

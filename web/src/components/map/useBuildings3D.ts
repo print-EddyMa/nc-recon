@@ -97,7 +97,7 @@ export function useBuildings3D({
             geometry: f.geometry,
             properties: {
               id: f.properties.ncr_id,
-              lvl: f.properties.damage_level ?? "none",
+              lvl: f.properties.field_level ?? f.properties.damage_level ?? "none",
               h: h ?? 0.5,
               known: h != null,
               stories: f.properties.stories ?? null,

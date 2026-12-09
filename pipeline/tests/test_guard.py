@@ -118,3 +118,15 @@ def test_front_proxy_secret_gates_and_supplies_client_address(client, monkeypatc
     assert guard.client_ip(Req({**ip, "x-ncr-proxy": "s3cret"})) == "198.51.100.7"
     monkeypatch.delenv("NCR_PROXY_SECRET")
     assert client.get("/ops/meta").status_code == 200                       # off by default
+
+
+def test_public_read_opens_reads_only(client, monkeypatch):
+    """NCR_PUBLIC_READ=1: responder data can be read without the token; writes
+    still need it."""
+    monkeypatch.setenv("TERRATRIAGE_TOKEN", "tok")
+    monkeypatch.delenv("NCR_DEV_OPEN", raising=False)
+    assert client.get("/ops/jobs").status_code == 401
+    monkeypatch.setenv("NCR_PUBLIC_READ", "1")
+    assert client.get("/ops/jobs").status_code == 200
+    assert client.delete("/ops/assess/nope").status_code == 401
+    assert client.delete("/ops/assess/nope", headers={"Authorization": "Bearer tok"}).status_code != 401

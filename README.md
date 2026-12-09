@@ -9,7 +9,7 @@
 NC Recon calls the damage to every building from public imagery, lidar and field records, checks its own work, and tells search teams where to start.</p>
 
 <p align="center">
-  <a href="https://ncrecon.netlify.app"><b>Open the live app: ncrecon.netlify.app</b></a> ·
+  <a href="https://ncrecon.netlify.app/app/"><b>Open the live app: ncrecon.netlify.app/app</b></a> ·
   <a href="https://www.youtube.com/watch?v=NxaThnvTAm4"><b>▶ Watch the Congressional App Challenge video</b></a>
 </p>
 
@@ -169,7 +169,7 @@ Every source with its endpoint, licence, datum and caveats: [`docs/ops/DATA_SOUR
 
 ### Try it live
 
-**[ncrecon.netlify.app](https://ncrecon.netlify.app)** is the real app: live North Carolina conditions, "Is my street OK?", the NC Recon Index, and every assessed area's totals. Building-level views, exports and new assessments need a responder token. The launch page is at [ncrecon.netlify.app/about](https://ncrecon.netlify.app/about/). The server runs on the team's own computer ([`deploy/home/`](deploy/home/README.md)), so the live site can be offline at times.
+**[ncrecon.netlify.app](https://ncrecon.netlify.app)** is a one-page introduction, and **[ncrecon.netlify.app/app](https://ncrecon.netlify.app/app/)** is the real app: live North Carolina conditions, "Is my street OK?", the NC Recon Index, and every assessed area's totals. Building-level views, field photos, exports and new assessments need a key. The server runs on the team's own computer ([`deploy/home/`](deploy/home/README.md)), so the live site can be offline at times.
 
 ### Run it (one container, HTTPS, both models built in)
 

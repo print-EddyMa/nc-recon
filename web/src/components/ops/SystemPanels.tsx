@@ -1,64 +1,21 @@
 /* System status that every screen shares: are the data sources up, who is
  * signed in, and how far the model has been validated. These used to sit
  * at the bottom of the area list; they belong in the frame, one click away. */
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { API_URL } from "../../lib/catalog";
+import { HIDDEN, ROW_STATUS, STATUS_WORD, useHealth } from "../../lib/health";
 import {
   ago,
   fmtAge,
   labelerName,
-  loadHealth,
   loadReport,
   responderToken,
   setLabelerName,
   setResponderToken,
-  type HealthBoard,
-  type HealthRow,
 } from "../../lib/ops";
 import { Button, Dot, Icon, Popover, type Status } from "../ui/kit";
 import { useOffline } from "../../lib/offline";
-
-const ROW_STATUS: Record<HealthRow["status"], Status> = {
-  ok: "ok",
-  stale: "warn",
-  down: "bad",
-  unconfigured: "unknown",
-};
-const STATUS_WORD: Record<HealthRow["status"], string> = {
-  ok: "OK",
-  stale: "Stale",
-  down: "Down",
-  unconfigured: "Not set up",
-};
-const HIDDEN = new Set(["usgs_waterservices_legacy"]);
-
-function useHealth() {
-  const [h, setH] = useState<HealthBoard | null>(null);
-  const [err, setErr] = useState(false);
-  const load = useCallback((recheck = false) => {
-    if (!API_URL) return;
-    loadHealth(recheck)
-      .then((d) => {
-        setH(d);
-        setErr(false);
-      })
-      .catch(() => setErr(true));
-  }, []);
-  useEffect(() => {
-    load();
-    const t = window.setInterval(() => load(), 5 * 60_000);
-    return () => window.clearInterval(t);
-  }, [load]);
-  // a re-check runs in the background on the server: look again until it lands
-  const refreshing = h?.refreshing ?? false;
-  useEffect(() => {
-    if (!refreshing) return;
-    const t = window.setInterval(() => load(), 3000);
-    return () => window.clearInterval(t);
-  }, [refreshing, load]);
-  return { h, err, load, refreshing };
-}
 
 /** Top-bar button: one dot that summarises every source, a list on click. */
 export function SourcesButton() {
@@ -124,11 +81,16 @@ export function SourcesButton() {
           </li>
         ))}
       </ul>
-      {h && (
-        <Button size="sm" className="mt-3" disabled={refreshing} busy={refreshing} onClick={() => load(true)}>
-          Check again
-        </Button>
-      )}
+      <div className="mt-3 flex items-center justify-between gap-2">
+        {h && (
+          <Button size="sm" disabled={refreshing} busy={refreshing} onClick={() => load(true)}>
+            Check again
+          </Button>
+        )}
+        <a href="#/sources" className="text-xs text-ink-dim underline hover:text-ink">
+          Licences and uses
+        </a>
+      </div>
     </Popover>
   );
 }
@@ -166,11 +128,10 @@ export function AccessButton() {
         >
           <div className="text-sm font-semibold text-ink">Responder access</div>
           <p className="mt-1 text-[13px] leading-relaxed text-ink-dim">
-            Structure-level results, addresses, labels, exports and briefs need the service token.
-            It stays in this browser.
+            Paste your personal NC Recon key (or the service token). It stays in this browser.
           </p>
           <label className="mt-3 block text-xs font-medium text-ink-dim" htmlFor="acc-token">
-            Service token
+            Key
           </label>
           <input id="acc-token" type="password" value={tok} onChange={(e) => setTok(e.target.value)} className="field mt-1" autoComplete="off" />
           <label className="mt-2 block text-xs font-medium text-ink-dim" htmlFor="acc-who">

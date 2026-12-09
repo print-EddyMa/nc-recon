@@ -17,6 +17,16 @@ Debris (FEMA 329, Debris Estimating Field Guide)
                       house; 45-50 with a basement)
   FEMA gives no coefficient for other levels, so none is invented here.
 
+FEMA-verified loss (calibrated, residential only)
+  fema_ihp   sum over homes of P(level) x the median FEMA-verified real-property
+             loss (IHP ``rpfvl``) of inspected homes at that level, low and high
+             at the 25th and 75th percentiles, from the corpus table
+             ``ihp_dollars_by_level`` (ops/corpus; NC inspections, conventional
+             or manufactured). This is what FEMA's Individuals and Households
+             Program counts as loss for habitability, not full repair cost.
+             Set NCR_MONEY_IHP=0 to leave it out; it is also left out when the
+             corpus has not been built.
+
 Public Assistance threshold
   countywide per-capita indicator x county population (Census Vintage 2024
   estimates); FY2025 $4.72 (statewide $1.89), FY2026 $4.86 (statewide $1.94),
@@ -29,6 +39,7 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 import urllib.request
 from datetime import date
 from typing import Any
@@ -70,7 +81,28 @@ def county_population(state_name: str, county: str) -> int | None:
     return table.get(f"{state_name}|{name}".lower())
 
 
+def ihp_calibration(scope: str = "nc") -> dict[str, dict[str, dict[str, float]]] | None:
+    """{"conventional"|"manufactured": {level: {p25, p50, p75, n}}} from the corpus, or None."""
+    if os.environ.get("NCR_MONEY_IHP", "1") == "0":
+        return None
+    try:
+        from ..corpus.store import dollars_by_level
+    except Exception:  # noqa: BLE001 - corpus is optional
+        return None
+    out = {}
+    for home in ("conventional", "manufactured"):
+        try:
+            d = dollars_by_level(scope, home)
+        except Exception:  # noqa: BLE001
+            d = None
+        if d:
+            out[home] = d
+    return out or None
+
+
 def _probs(p: dict[str, Any]) -> dict[str, float]:
+    if p.get("field_level") in RATIO:          # a confirmed field call replaces the remote probabilities
+        return {k: float(k == p["field_level"]) for k in RATIO}
     pr = p.get("damage_probs") or {}
     if pr:
         return {k: float(pr.get(k) or 0.0) for k in RATIO}
@@ -91,7 +123,11 @@ def nsi_values(bbox) -> dict[int, tuple[float, float]]:
     return out
 
 
-def estimate(ar: AreaRun, values: dict[int, tuple[float, float]] | None = None) -> dict[str, Any]:
+def estimate(ar: AreaRun, values: dict[int, tuple[float, float]] | None = None,
+             calibration: dict | None = None) -> dict[str, Any]:
+    cal = calibration if calibration is not None else ihp_calibration()
+    ihp_lo = ihp_mid = ihp_hi = 0.0
+    ihp_homes = 0
     flood = any(h in ("riverine_flood", "flash_flood", "coastal_surge") for h in ar.event.hazards)
     lo = hi = 0.0
     valued = unvalued = 0
@@ -130,6 +166,15 @@ def estimate(ar: AreaRun, values: dict[int, tuple[float, float]] | None = None) 
             debris_hi += pr["major"] * FLOOD_MAJOR_CY[1]
         if residential or manufactured:
             exp_major_homes += pr["major"] + pr["destroyed"]
+            table = (cal or {}).get("manufactured" if manufactured else "conventional")
+            if table:
+                ihp_homes += 1
+                for k in ("affected", "minor", "major", "destroyed"):
+                    c = table.get(k)
+                    if c:
+                        ihp_lo += pr[k] * c["p25"]
+                        ihp_mid += pr[k] * c["p50"]
+                        ihp_hi += pr[k] * c["p75"]
 
     fy = fiscal_year(ar.event.incident_begin)
     ind = PA_INDICATOR.get(fy)
@@ -147,7 +192,18 @@ def estimate(ar: AreaRun, values: dict[int, tuple[float, float]] | None = None) 
                      "countywide_per_capita": ind["countywide"],
                      "county_threshold_usd": round(pop * ind["countywide"]),
                      "statewide_per_capita": ind["statewide"], "source": PA_SOURCE}
+    out_ihp = None
+    if cal and ihp_homes:
+        out_ihp = {"low": round(ihp_lo, -3), "median": round(ihp_mid, -3), "high": round(ihp_hi, -3),
+                   "homes": ihp_homes,
+                   "per_level_median_usd": {k: round(v["p50"]) for k, v in
+                                            (cal.get("conventional") or {}).items()},
+                   "method": "Sum of P(level) x FEMA-verified real-property loss of NC homes FEMA inspected "
+                             "at that level (median; range 25th to 75th percentile). Counts what FEMA's "
+                             "Individuals and Households Program verifies for habitability, not full repair "
+                             "or replacement cost. Source: OpenFEMA IHP valid registrations v2 (corpus)."}
     return {
+        "fema_verified_loss_usd": out_ihp,
         "building_loss_usd": {"low": round(lo, -3), "high": round(hi, -3),
                               "buildings_valued": valued, "buildings_without_value": unvalued,
                               "note": "Structure plus contents value from USACE NSI where matched; buildings "

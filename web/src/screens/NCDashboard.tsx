@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MapboxOverlay } from "@deck.gl/mapbox";
-import { ScatterplotLayer, GeoJsonLayer } from "@deck.gl/layers";
+import { ScatterplotLayer, GeoJsonLayer, IconLayer } from "@deck.gl/layers";
 import type { PickingInfo } from "@deck.gl/core";
 import { useMapLibre, type IControl } from "../lib/useMapLibre";
+import { API_URL } from "../lib/catalog";
 import { prefersReducedMotion } from "../lib/motion";
 import { useSettings } from "../lib/settings";
 import { liveRadarFrames, RADAR_ATTRIBUTION } from "../lib/radar";
@@ -39,6 +40,11 @@ import {
   ncStreamflow,
   ncFires,
   ncFemaHistory,
+  ncEro,
+  ncTfr,
+  ncAircraft,
+  cameraStillUrl,
+  type AircraftFC,
   NC_CENTER,
   NC_BBOX,
   NC_SEV_COLOR,
@@ -65,7 +71,10 @@ type LayerId =
   | "camera"
   | "closure"
   | "power"
-  | "shelter";
+  | "shelter"
+  | "ero"
+  | "tfr"
+  | "aircraft";
 
 const LAYER_META: Record<LayerId, { label: string; note: string }> = {
   climate: { label: "Current conditions", note: "ECONet + RAWS (CLOUDS API)" },
@@ -85,17 +94,23 @@ const LAYER_META: Record<LayerId, { label: string; note: string }> = {
   closure: { label: "Road closures", note: "NCDOT DriveNC" },
   power: { label: "Power outages", note: "Duke Energy, by county" },
   shelter: { label: "Open shelters", note: "FEMA ESF6 / American Red Cross" },
+  ero: { label: "Excessive rain outlook", note: "NOAA Weather Prediction Center" },
+  tfr: { label: "Flight restrictions", note: "FAA temporary flight restrictions" },
+  aircraft: { label: "Aircraft", note: "adsb.lol (ODbL), near the map centre" },
 };
 const LAYER_ORDER: LayerId[] = [
   "gauge",
   "fiman",
   "flow",
   "alert",
+  "ero",
   "power",
   "shelter",
   "climate",
   "fire",
   "storm",
+  "tfr",
+  "aircraft",
   "closure",
   "camera",
 ];
@@ -109,7 +124,12 @@ const DEFAULT_ON: Record<LayerId, boolean> = {
   flow: false,
   alert: true,
   storm: true,
-  fire: true,
+  // keyless now (server reads the FIRMS files): off by default, a calm day
+  // still shows dozens of small agricultural burns
+  fire: false,
+  ero: false,
+  tfr: false,
+  aircraft: false,
   // off by default: statewide DOT closures are mostly routine and, at 100+
   // marks, they read as an emergency on an otherwise-calm map
   closure: false,
@@ -121,6 +141,34 @@ const DEFAULT_ON: Record<LayerId, boolean> = {
 const CAMERA_RGB: [number, number, number] = [139, 148, 163];
 const CLOSURE_RGB: [number, number, number] = [232, 137, 74];
 const SHELTER_RGB: [number, number, number] = [62, 168, 140];
+// airspace and aircraft are not hazards either: their own hues
+const TFR_RGB: [number, number, number] = [150, 128, 220];
+const AIRCRAFT_RGB: [number, number, number] = [196, 206, 220];
+const HELI_RGB: [number, number, number] = [92, 190, 230];
+
+// aircraft glyphs, nose up, drawn white and tinted by deck.gl (mask)
+const svgIcon = (body: string) =>
+  `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">${body}</svg>`,
+  )}`;
+const PLANE_ICON = {
+  url: svgIcon(
+    '<path fill="#fff" d="M24 3c1.7 0 2.6 1.6 2.6 3.6v11.2l15.4 9.1v4.2l-15.4-4.6v9.3l4.6 3.4V43L24 41l-7.2 2v-3.8l4.6-3.4v-9.3L6 31.1v-4.2l15.4-9.1V6.6C21.4 4.6 22.3 3 24 3z"/>',
+  ),
+  width: 48,
+  height: 48,
+  mask: true,
+};
+const HELI_ICON = {
+  url: svgIcon(
+    '<g fill="#fff"><rect x="21" y="2" width="6" height="44" rx="3" transform="rotate(45 24 24)"/><rect x="21" y="2" width="6" height="44" rx="3" transform="rotate(-45 24 24)"/><circle cx="24" cy="24" r="8"/></g>',
+  ),
+  width: 48,
+  height: 48,
+  mask: true,
+};
+/** search radius for the aircraft layer, from the map zoom */
+const aircraftNm = (zoom: number) => (zoom >= 10 ? 15 : zoom >= 9 ? 25 : zoom >= 8 ? 40 : 60);
 
 const sevRGB = (s: number): [number, number, number] =>
   NC_SEV_COLOR[Math.max(-1, Math.min(3, s))];
@@ -187,6 +235,10 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
   const [power, setPower] = useState<NCResult<NCGeomFC> | null>(null);
   const [shelter, setShelter] = useState<NCResult<NCPointFC> | null>(null);
   const [fire, setFire] = useState<NCResult<NCPointFC> | null>(null);
+  const [ero, setEro] = useState<NCResult<NCGeomFC> | null>(null);
+  const [tfr, setTfr] = useState<NCResult<NCGeomFC> | null>(null);
+  const [planes, setPlanes] = useState<AircraftFC | null>(null);
+  const [planesAt, setPlanesAt] = useState<{ lon: number; lat: number; nm: number } | null>(null);
   const [history, setHistory] = useState<NCHistory | null>(null);
   const [selected, setSelected] = useState<{
     title: string;
@@ -195,7 +247,10 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
     coord: [number, number];
     url?: string;
     linkLabel?: string;
+    /** a DriveNC camera feature id: the callout shows its live still */
+    camera?: string;
   } | null>(null);
+  const [camBust, setCamBust] = useState(0);
   const [riskOpen, setRiskOpen] = useState(false); // mobile bottom sheet
   // the layer switchboard is tall; on a phone it covers the map, so start it
   // collapsed there and let the user expand it
@@ -583,6 +638,8 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
       ncFiman().then(setFiman);
       ncPower().then(setPower);
       ncShelters().then(setShelter);
+      ncEro().then(setEro);
+      ncTfr().then(setTfr);
     };
     pull();
     const t = window.setInterval(pull, 5 * 60_000);
@@ -602,6 +659,72 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
     ncFires().then(setFire);
   }, [settings.firmsKey]);
 
+  // aircraft: only while the layer is on and the tab is visible, every 15 s,
+  // around the map centre (radius from the zoom); the server caches ~12 s
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!on.aircraft || !ready || !map || !API_URL) return;
+    let alive = true;
+    const pull = () => {
+      if (document.hidden) return;
+      const c = map.getCenter();
+      const nm = aircraftNm(map.getZoom());
+      ncAircraft(c.lng, c.lat, nm).then((d) => {
+        if (!alive) return;
+        setPlanes(d);
+        setPlanesAt({ lon: c.lng, lat: c.lat, nm });
+      });
+    };
+    pull();
+    const t = window.setInterval(pull, 15_000);
+    let moveT = 0;
+    const onMove = () => {
+      window.clearTimeout(moveT);
+      moveT = window.setTimeout(pull, 600);
+    };
+    map.on("moveend", onMove);
+    document.addEventListener("visibilitychange", pull);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+      window.clearTimeout(moveT);
+      document.removeEventListener("visibilitychange", pull);
+      try {
+        map.off("moveend", onMove);
+      } catch {
+        /* torn down */
+      }
+    };
+  }, [on.aircraft, ready, mapRef]);
+  const aircraft = useMemo<NCResult<NCPointFC> | null>(() => {
+    const now = Date.now();
+    if (!API_URL)
+      return {
+        data: { type: "FeatureCollection", features: [] },
+        stale: false,
+        disabled: true,
+        reason: "Needs the NC Recon server: it relays adsb.lol.",
+        source: "adsb.lol · unavailable",
+        fetchedAt: now,
+      };
+    if (!on.aircraft)
+      return {
+        data: { type: "FeatureCollection", features: [] },
+        stale: false,
+        source: "adsb.lol · off",
+        fetchedAt: now,
+      };
+    if (!planes) return null;
+    const h = planes.helicopters ?? 0;
+    return {
+      data: planes,
+      stale: false,
+      source: `adsb.lol · within ${planesAt?.nm ?? planes.radius_nm ?? ""} nm of the map centre`,
+      fetchedAt: now,
+      headline: `${planes.features.length} aircraft${h ? `, ${h} helicopter${h > 1 ? "s" : ""}` : ""}`,
+    };
+  }, [planes, planesAt, on.aircraft]);
+
   const results: Record<LayerId, NCResult<NCPointFC | NCGeomFC> | null> = {
     climate,
     gauge,
@@ -614,6 +737,9 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
     fire,
     camera,
     closure,
+    ero,
+    tfr,
+    aircraft,
   };
 
   const flyTo = (coord: [number, number], zoom = 9) =>
@@ -625,16 +751,19 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
     });
 
   const pointLayers = useMemo(() => {
-    const out: (ScatterplotLayer | GeoJsonLayer)[] = [];
+    const out: (ScatterplotLayer | GeoJsonLayer | IconLayer<NCPointFC["features"][number]>)[] = [];
     type GF = NCGeomFC["features"][number];
     type PF = NCPointFC["features"][number];
 
     // polygon-ish layers first (alerts, storm cone) so points sit on top
-    for (const id of ["power", "alert", "storm"] as const) {
+    for (const id of ["power", "ero", "tfr", "alert", "storm"] as const) {
       const res = results[id];
       if (!on[id] || !res || res.disabled) continue;
       const isStorm = id === "storm";
       const isPower = id === "power";
+      const isTfr = id === "tfr";
+      // days 2 and 3 of the rain outlook are outlines only, day 1 is filled
+      const outlineOnly = (f: GF) => id === "ero" && (f.properties.day ?? 1) > 1;
       out.push(
         new GeoJsonLayer({
           id: `nc-${id}`,
@@ -643,12 +772,15 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
           stroked: true,
           filled: true,
           getFillColor: (f) => {
+            if (isTfr) return [...TFR_RGB, 40];
+            if (outlineOnly(f as GF)) return [0, 0, 0, 0];
             const [r, g, b] = sevRGB((f as GF).properties.severity);
             return [r, g, b, isStorm ? 55 : isPower ? 80 : 34];
           },
           getLineColor: (f) => {
+            if (isTfr) return [...TFR_RGB, 230];
             const [r, g, b] = sevRGB((f as GF).properties.severity);
-            return [r, g, b, 210];
+            return [r, g, b, outlineOnly(f as GF) ? 150 : 210];
           },
           lineWidthUnits: "pixels",
           getLineWidth: isStorm ? 2 : 1.25,
@@ -743,7 +875,40 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
               coord: c,
               url: f.properties.url,
               linkLabel:
-                id === "camera" ? "View live camera image ↗" : undefined,
+                id === "camera" ? "Open on DriveNC ↗" : undefined,
+              camera: id === "camera" ? f.properties.id : undefined,
+            });
+            if (id === "camera") setCamBust(Date.now());
+          },
+        }),
+      );
+    }
+    // aircraft on top: heading-rotated glyphs, helicopters and emergencies stand out
+    if (on.aircraft && aircraft && !aircraft.disabled && aircraft.data.features.length) {
+      out.push(
+        new IconLayer<PF>({
+          id: "nc-aircraft",
+          data: (aircraft.data as NCPointFC).features as PF[],
+          pickable: true,
+          sizeUnits: "pixels",
+          getIcon: (f) => (f.properties.heli ? HELI_ICON : PLANE_ICON),
+          getPosition: (f) => f.geometry.coordinates as [number, number],
+          getSize: (f) => (f.properties.heli || f.properties.emergency ? 22 : 17),
+          getAngle: (f) => (f.properties.heli ? 0 : -(f.properties.track ?? 0)),
+          getColor: (f) =>
+            f.properties.emergency
+              ? [...sevRGB(3), 255]
+              : f.properties.heli
+                ? [...HELI_RGB, 255]
+                : [...AIRCRAFT_RGB, 230],
+          onClick: (info: PickingInfo) => {
+            const f = info.object as PF | undefined;
+            if (!f) return;
+            setSelected({
+              title: f.properties.title,
+              detail: f.properties.detail,
+              source: LAYER_META.aircraft.note,
+              coord: f.geometry.coordinates as [number, number],
             });
           },
         }),
@@ -751,7 +916,7 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [climate, gauge, fiman, flow, alert, storm, fire, camera, closure, power, shelter, on]);
+  }, [climate, gauge, fiman, flow, alert, storm, fire, camera, closure, power, shelter, ero, tfr, aircraft, on]);
 
   useEffect(() => {
     if (!ready || !mapRef.current) return;
@@ -888,7 +1053,8 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
   const layerRows: LayerRow[] = LAYER_ORDER.map((id) => {
     const res = results[id];
     const meta = LAYER_META[id];
-    const disabled = !res || !!res.disabled;
+    // a switched-on aircraft layer that is still loading stays in the list
+    const disabled = id === "aircraft" && on.aircraft && !res ? false : !res || !!res.disabled;
     const count = res && !res.disabled ? res.data.features.length : 0;
     // a disabled layer isn't an error, say why in plain words
     let metaLine = "loading…";
@@ -896,13 +1062,15 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
       // `res.source` names the feed and sometimes tacks on its own count
       // ("USGS NWIS · 291 gages"); drop both the source-name prefix and a
       // leading count so the row doesn't read "291 · 291 gages"
-      if (!res.disabled && count === 0 && id === "power") metaLine = "none out · live";
+      if (id === "aircraft" && !on.aircraft && !res.disabled) metaLine = "turn on to see aircraft near the map centre";
+      else if (!res.disabled && count === 0 && id === "power") metaLine = "none out · live";
       else if (!res.disabled && count === 0 && id === "shelter")
         metaLine = "none open · live";
       else if (!res.disabled)
         metaLine = `${count.toLocaleString()} · ${res.source.replace(/^[^·]+·\s*/, "").replace(/^[\d,]+\s+/, "")}`;
-      else if (id === "climate" || id === "fire")
+      else if (id === "climate" || (id === "fire" && !API_URL))
         metaLine = "optional, add a free key";
+      else if (id === "fire" || id === "ero" || id === "tfr") metaLine = "none now";
       else if (id === "storm") metaLine = "none active";
       else metaLine = "unavailable";
     }
@@ -910,6 +1078,7 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
       id,
       label: meta.label,
       meta: metaLine,
+      value: res && !res.disabled && !(id === "aircraft" && !on.aircraft) ? count.toLocaleString() : undefined,
       checked: on[id],
       disabled,
       reason: res?.reason,
@@ -920,6 +1089,7 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
     id: "radar",
     label: "Rain & storms",
     meta: "NWS NEXRAD · live 1-hour loop",
+    value: "live",
     checked: radarOn,
     disabled: false,
     onToggle: () => setRadarOn((v) => !v),
@@ -928,16 +1098,21 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
   const gibsOffline = isOffline(off);
   const gibsRows: LayerRow[] = GIBS_LAYERS.map((l) => {
     let meta = l.source;
+    let value: string | undefined;
     if (gibsOffline) meta = "not available offline";
     else if (gibsOn[l.key] && l.key === "goes") {
       const f = goes?.frames[goesShown];
       meta = f ? `${timeLabel(l, f.time)} · ${l.source}` : goes?.error ? "unavailable" : "loading…";
-    } else if (gibsOn[l.key])
+      value = f ? timeLabel(l, f.time) : undefined;
+    } else if (gibsOn[l.key]) {
       meta = l.key in gibsLatest ? `${timeLabel(l, gibsWhen(l.key))} · ${l.source}` : "loading…";
+      value = l.key in gibsLatest ? timeLabel(l, gibsWhen(l.key)) : undefined;
+    }
     return {
       id: `gibs-${l.key}`,
       label: l.label,
       meta,
+      value,
       checked: gibsOn[l.key],
       disabled: gibsOffline,
       reason: gibsOffline
@@ -978,7 +1153,6 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
           <StatTile
             label="Stations reporting"
             value={climate.headline ?? "-"}
-            sub="ECONet research + RAWS fire-weather stations, via the NC State Climate Office CLOUDS API."
           />
           {(() => {
             const fire = (climate.data.features ?? []).filter((f) => f.properties.severity >= 2);
@@ -1000,7 +1174,6 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
         {gauge ? (
           <RankedList
             items={floodItems}
-            empty="No river forecasts above action stage."
           />
         ) : (
           <p className="flex items-center gap-2 text-xs text-ink-faint">
@@ -1019,7 +1192,6 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
           <RankedList
             as="ul"
             items={alertItems}
-            empty="No active NWS alerts for North Carolina."
           />
         ) : (
           <div className="skel h-12" />
@@ -1048,14 +1220,17 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
         {history ? (
           history.total > 0 ? (
             <>
-              <StatTile
-                label="Federally-declared disasters"
-                value={`${history.total} since ${history.sinceYear}`}
-                sub={history.byType
-                  .slice(0, 4)
-                  .map((t) => `${t.count} ${t.type.toLowerCase()}`)
-                  .join(" · ")}
-              />
+              <StatTile label="Federal disaster declarations" value={`${history.total} since ${history.sinceYear}`} />
+              <details className="group mt-2 text-2xs text-ink-faint">
+                <summary className="cursor-pointer list-none hover:text-ink [&::-webkit-details-marker]:hidden">
+                  Recent declarations
+                </summary>
+                <p className="mt-1.5">
+                  {history.byType
+                    .slice(0, 4)
+                    .map((t) => `${t.count} ${t.type.toLowerCase()}`)
+                    .join(" · ")}
+                </p>
               <ul className="mt-2 space-y-1">
                 {history.recent.map((d) => (
                   <li key={d.disasterNumber} className="text-2xs text-ink-dim">
@@ -1066,6 +1241,7 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
                   </li>
                 ))}
               </ul>
+              </details>
               {history.stale && (
                 <p className="mt-1.5 text-2xs text-ink-faint">
                   {history.source}
@@ -1133,8 +1309,19 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
                     id: c.properties.id,
                     primary: c.properties.title,
                     trailing: `${km.toFixed(0)} km`,
-                    onSelect: () =>
-                      flyTo(c.geometry.coordinates as [number, number], 12),
+                    onSelect: () => {
+                      const coord = c.geometry.coordinates as [number, number];
+                      flyTo(coord, 12);
+                      setSelected({
+                        title: c.properties.title,
+                        source: LAYER_META.camera.note,
+                        coord,
+                        url: c.properties.url,
+                        linkLabel: "Open on DriveNC ↗",
+                        camera: c.properties.id,
+                      });
+                      setCamBust(Date.now());
+                    },
                   }))}
                 />
               </>
@@ -1164,10 +1351,6 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
               {anyStale ? "cached" : "live"}
             </span>
           </div>
-          <p className="mt-1 text-xs leading-relaxed text-ink-dim">
-            Rivers, warnings, power, shelters, storms and roads, before and during a
-            disaster. Live feeds cover North Carolina today.
-          </p>
           <button
             onClick={onOpenAssess}
             className="pressable mt-2.5 text-xs font-medium text-accent hover:underline"
@@ -1278,6 +1461,24 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
                 />
                 open shelter
               </span>
+              {on.tfr && tfr && !tfr.disabled && (
+                <span className="flex items-center gap-1.5 text-2xs text-ink-faint">
+                  <span className="h-2 w-2 rounded-sm" style={{ background: `rgb(${TFR_RGB.join(",")})` }} />
+                  flight restriction
+                </span>
+              )}
+              {on.aircraft && (
+                <>
+                  <span className="flex items-center gap-1.5 text-2xs text-ink-faint">
+                    <span className="h-2 w-2 rounded-full" style={{ background: `rgb(${AIRCRAFT_RGB.join(",")})` }} />
+                    aircraft
+                  </span>
+                  <span className="flex items-center gap-1.5 text-2xs text-ink-faint">
+                    <span className="h-2 w-2 rounded-full" style={{ background: `rgb(${HELI_RGB.join(",")})` }} />
+                    helicopter
+                  </span>
+                </>
+              )}
             </div>
 
             <button
@@ -1416,6 +1617,28 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
               {selected.detail}
             </p>
           )}
+          {selected.camera && (() => {
+            const src = cameraStillUrl(selected.camera, camBust);
+            return src ? (
+              <figure className="mt-2 border-t border-line pt-2">
+                <img
+                  src={src}
+                  alt={`NCDOT camera: ${selected.title}`}
+                  className="aspect-video w-full rounded-sm border border-line bg-surface-2 object-cover"
+                  loading="lazy"
+                />
+                <figcaption className="mt-1 flex items-center justify-between text-2xs text-ink-faint">
+                  <span>Still from NCDOT DriveNC, refreshed about every minute</span>
+                  <button
+                    onClick={() => setCamBust(Date.now())}
+                    className="pressable rounded-sm px-1 text-ink-dim hover:text-ink"
+                  >
+                    Refresh
+                  </button>
+                </figcaption>
+              </figure>
+            ) : null;
+          })()}
           {selected.url && /^https?:/.test(selected.url) && (
             <a
               href={selected.url}

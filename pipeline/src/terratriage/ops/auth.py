@@ -9,9 +9,15 @@ There is deliberately no "localhost is trusted" rule: behind a reverse proxy
 (Caddy / nginx on the same host, the normal way to add HTTPS) every internet
 request arrives from 127.0.0.1, so a loopback exemption would make all
 building-level data public.
+
+`NCR_PUBLIC_READ=1` (a demo switch) lets anyone *read* responder data: GET and
+HEAD requests pass without the token, and every write still needs it. The
+server middleware marks each request's method (`read_only_request`).
 """
 from __future__ import annotations
 
+import contextvars
+from dataclasses import dataclass
 import hmac
 import os
 
@@ -26,15 +32,73 @@ def dev_open() -> bool:
     return os.environ.get("NCR_DEV_OPEN", "").strip() == "1"
 
 
-def check(authorization: str | None) -> None:
+# set per request by the server middleware: True for GET / HEAD
+read_only_request: contextvars.ContextVar[bool] = contextvars.ContextVar("read_only_request", default=False)
+
+
+def public_read() -> bool:
+    return os.environ.get("NCR_PUBLIC_READ", "").strip() == "1"
+
+
+@dataclass(frozen=True)
+class Principal:
+    """Who is asking: a named key's person and role, or the service token."""
+    name: str
+    role: str
+    key_id: str | None = None
+
+
+def principal(authorization: str | None) -> Principal | None:
+    """The person behind a bearer value, or None when it matches nothing."""
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    secret = authorization[len("Bearer "):].strip()
     t = token()
-    if t:
-        if not authorization or not hmac.compare_digest(authorization.encode(), f"Bearer {t}".encode()):
-            raise HTTPException(401, "responder token required")
+    if t and hmac.compare_digest(secret.encode(), t.encode()):
+        return Principal("service token", "admin")
+    from . import keys
+
+    row = keys.lookup(secret)
+    return Principal(row["name"], row["role"], row["id"]) if row else None
+
+
+def check(authorization: str | None) -> None:
+    """Responder routes. Any live key may read; only an admin may change
+    things here (field reports and debris loads use `require`)."""
+    if public_read() and read_only_request.get():
         return
+    p = principal(authorization)
+    if p:
+        if p.role != "admin" and not read_only_request.get():
+            raise HTTPException(403, f"a {p.role} key cannot do this; ask an admin")
+        return
+    if token() or _any_keys():
+        raise HTTPException(401, "responder token required")
     if dev_open():
         return
     raise HTTPException(403, "responder access is disabled: the server has no TERRATRIAGE_TOKEN configured")
+
+
+def require(authorization: str | None, roles: tuple[str, ...] = ("admin", "inspector", "viewer")) -> Principal:
+    """Strict check for private material (field photos, reporters, keys):
+    never opened by NCR_PUBLIC_READ."""
+    p = principal(authorization)
+    if p is None:
+        # development mode only when no token is configured, like `check`
+        if not token() and not _any_keys():
+            if dev_open():
+                return Principal("local development", "admin")
+            raise HTTPException(403, "responder access is disabled: the server has no TERRATRIAGE_TOKEN configured")
+        raise HTTPException(401, "sign in with your NC Recon key")
+    if p.role not in roles:
+        raise HTTPException(403, f"a {p.role} key cannot do this")
+    return p
+
+
+def _any_keys() -> bool:
+    from . import keys
+
+    return any(not r.get("revoked_utc") for r in keys.list_keys())
 
 
 def startup_check(host: str) -> None:

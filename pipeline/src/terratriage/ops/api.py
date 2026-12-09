@@ -161,6 +161,20 @@ def area(area: str, request: Request, authorization: str | None = Header(default
     # building-level (centroids ~ addresses): responder only
     _responder(request, authorization)
     fc = _load(area)
+    from .field import calls
+
+    # confirmed field calls ride along on a copy (the cached run is never
+    # changed): the level and date only, never the reporter or the photo
+    fcalls = calls(area)
+    if fcalls:
+        feats = []
+        for f in fc["features"]:
+            hit = fcalls.get((f.get("properties") or {}).get("ncr_id"))
+            if hit:
+                f = {**f, "properties": {**f["properties"], "field_level": hit["level"],
+                                         "field_utc": hit["utc"]}}
+            feats.append(f)
+        fc = {**fc, "features": feats}
     audit.record("view_area", request, area)
     return JSONResponse(fc, headers={"Cache-Control": "no-cache, private"})
 
@@ -358,8 +372,12 @@ def truth_next(area: str, worker: str, request: Request, role: str = "verifier",
 @router.post("/truth/judgments")
 def truth_judge(req: JudgmentReq, request: Request, authorization: str | None = Header(default=None)):
     from . import truth
+    from .auth import require
 
-    _responder(request, authorization)
+    # inspectors verify too; a personal key's name is the verifier's name
+    who = require(authorization, ("admin", "inspector"))
+    if who.key_id:
+        req.worker = who.name
     _area(req.area)
     if not _UUID.fullmatch(req.ncr_id):
         raise HTTPException(400, "bad ncr_id")
@@ -501,9 +519,10 @@ class LabelReq(BaseModel):
 
 @router.post("/labels")
 def add_label(req: LabelReq, request: Request, authorization: str | None = Header(default=None)):
+    from .auth import require
     from .plan.events import event_for_area
 
-    _responder(request, authorization)
+    require(authorization, ("admin", "inspector"))
     _area(req.area)
     if not _UUID.fullmatch(req.ncr_id):
         raise HTTPException(400, "bad ncr_id")

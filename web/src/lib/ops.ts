@@ -61,6 +61,9 @@ export interface OpsProps {
   usng_1m: string;
   usng_10m: string;
   damage_level: FemaClass | null;
+  /** a confirmed inspector call from a field photo (it replaces the imagery call) */
+  field_level?: FemaClass;
+  field_utc?: string;
   damage_probs: Record<FemaClass, number> | null;
   confidence: number | null;
   needs_review: boolean;
@@ -148,6 +151,11 @@ export interface HealthRow {
   data_age_s: number | null;
   detail: string;
   checked_utc: string;
+  /** licence or terms as recorded in DATA_SOURCES.md */
+  license?: string;
+  homepage?: string;
+  /** what NC Recon uses the source for */
+  used_for?: string;
 }
 
 const TOKEN_KEY = "terratriage:responderToken";

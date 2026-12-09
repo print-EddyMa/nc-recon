@@ -250,6 +250,13 @@ def cmd_ops_ground_change(a):
     ground_change.main(["--area", a.area] + (["--allow-test"] if a.allow_test else []))
 
 
+def cmd_aef_change(a):
+    from terratriage.ops.analyze import aef_change
+
+    aef_change.main(["--area", a.area, "--before", str(a.before), "--after", str(a.after),
+                     "--control", *map(str, a.control)] + (["--allow-test"] if a.allow_test else []))
+
+
 def cmd_ops_fetch(a):
     from terratriage.ops.collect.imagery_fetch import fetch_pair
 
@@ -362,7 +369,7 @@ def cmd_ops_ida(a):
 
 def cmd_ops_backup(a):
     """Archive what cannot be re-derived: truth labels, the ops registry,
-    assessment outputs + run manifests. Imagery and caches are re-fetchable."""
+    assessment outputs + run manifests, field reports, recovery ledgers, keys. Imagery and caches are re-fetchable."""
     import tarfile
     import time as _t
 
@@ -372,7 +379,12 @@ def cmd_ops_backup(a):
              (os.environ.get("NCR_OWNER_REVOKED") or "data/owner_revoked.json", "owner_revoked.json"),
              ("data/output/ops", "output_ops"),
              (os.environ.get("NCR_RUNS_DIR") or "runs", "runs"),
-             (os.environ.get("NCR_CALIBRATION_DIR") or "config/calibration", "calibration")]
+             (os.environ.get("NCR_CALIBRATION_DIR") or "config/calibration", "calibration"),
+             # county system: field reports and photos, recovery ledgers, Verify judgments, key hashes
+             (os.environ.get("NCR_FIELD_DIR") or "data/field", "field"),
+             (os.environ.get("NCR_RECOVERY_DIR") or "data/recovery", "recovery"),
+             (os.environ.get("NCR_TRUTH_DIR") or "data/truth", "truth"),
+             (os.environ.get("NCR_KEYS_FILE") or "data/keys.json", "keys.json")]
     n = 0
     with tarfile.open(out, "w:gz") as tar:
         for rel, arc in items:
@@ -381,6 +393,40 @@ def cmd_ops_backup(a):
                 tar.add(p, arcname=arc)
                 n += 1
     print(f"[backup] {n} item(s) -> {out}")
+
+
+def cmd_corpus_pull(a):
+    from terratriage.ops.corpus.pull import pull
+    pull(a.only or None)
+
+
+def cmd_corpus_build(a):
+    from terratriage.ops.corpus import store
+    st = store.build()
+    print(json.dumps(st["headline"], indent=2))
+
+
+def cmd_corpus_train(a):
+    from pathlib import Path
+    from terratriage.ops.corpus import bg_compare, flood_model
+    docs = Path(ROOT).parent / "docs" / "model"
+    r = flood_model.train(out_doc=docs / "nfip_depth_damage_eval.json")
+    for split, by in r["results"].items():
+        for name, m in by.items():
+            print(f"  {split:14s} {name:16s} n={m['n']:,} MAE={m['mae_ratio']} level={m['level_exact']} "
+                  f"SD F1={m['substantial_damage']['f1']}")
+    from terratriage.ops import OPS_OUT
+    bg_compare.run_all(Path(OPS_OUT),
+                       docs / "helene_blockgroup_tune.json")
+    print("  wrote docs/model/nfip_depth_damage_eval.json and helene_blockgroup_tune.json (TUNE areas only)")
+
+
+def cmd_corpus_stats(a):
+    from terratriage.ops.corpus import store
+    st = store.stats()
+    for k, v in st["sources"].items():
+        print(f"  {v['records']:>12,}  {v['label']}")
+    print(f"  {st['headline']['records']:>12,}  {st['headline']['label']}")
 
 
 def main():
@@ -505,9 +551,25 @@ def main():
     ogc.add_argument("--area", required=True)
     ogc.add_argument("--allow-test", action="store_true", help="permit a TEST (hold-out) area")
     ogc.set_defaults(fn=cmd_ops_ground_change)
+    aef = sub.add_parser("aef-change",
+                         help="ops mode: AlphaEarth change between two years around an area (area-level triage)")
+    aef.add_argument("--area", required=True)
+    aef.add_argument("--before", type=int, default=2023)
+    aef.add_argument("--after", type=int, default=2025)
+    aef.add_argument("--control", type=int, nargs=2, default=[2021, 2023], metavar=("FROM", "TO"))
+    aef.add_argument("--allow-test", action="store_true", help="permit a TEST (hold-out) area")
+    aef.set_defaults(fn=cmd_aef_change)
     orf = sub.add_parser("ops-reference", help="ops mode: FEMA housing assistance by ZIP beside the assessment")
     orf.add_argument("--area", required=True)
     orf.set_defaults(fn=cmd_ops_reference)
+    cp = sub.add_parser("corpus-pull", help="corpus: download OpenFEMA bulk parquet, FEMA HGDA (observed) and CAL FIRE DINS")
+    cp.add_argument("--only", nargs="*", help="source names (nfip_claims ihp_registrations ia_large_disasters "
+                                              "declarations hgda_observed dins)")
+    cp.set_defaults(fn=cmd_corpus_pull)
+    sub.add_parser("corpus-build", help="corpus: derived, suppressed tables + stats.json").set_defaults(fn=cmd_corpus_build)
+    sub.add_parser("corpus-train", help="corpus: NFIP depth-damage model + held-out report; TUNE block-group comparison"
+                   ).set_defaults(fn=cmd_corpus_train)
+    sub.add_parser("corpus-stats", help="corpus: record counts read from the files on disk").set_defaults(fn=cmd_corpus_stats)
     obk = sub.add_parser("ops-backup", help="ops mode: archive labels, registry, outputs")
     obk.add_argument("--out", default=None)
     obk.set_defaults(fn=cmd_ops_backup)

@@ -27,8 +27,15 @@ docker compose up -d --build
 docker compose logs -f ncrecon     # wait for "Uvicorn running"
 ```
 
-Open `https://<NCR_DOMAIN>/`. Analysts paste the token once under
-**Operations → Responder access**. Share the token only with responders.
+Open `https://<NCR_DOMAIN>/`. The token is the county's admin key: paste it
+once with the key button (top right), then open **County → Team** and issue a
+personal key to each person (admin, inspector or viewer). Keys are shown
+once; revoke them there when someone leaves. From a shell:
+`docker compose exec ncrecon python -m terratriage.ops.keys add --name "Pat Lee" --role inspector`.
+
+Before an event, build the county baseline (**County → Baseline**, or
+`python -m terratriage.ops.baseline --county 37199`), so inspectors can file
+field reports on day one and every confirmed report carries a dollar value.
 
 ## Security model
 
@@ -40,6 +47,13 @@ Open `https://<NCR_DOMAIN>/`. Analysts paste the token once under
 * **Public without a token:** area summaries, tract-level public summaries
   (no addresses, counts under 5 withheld), people/need by tract, data-source
   health, the accuracy report, and the Conditions map.
+* **Personal keys and roles.** Admin (everything, including keys), inspector
+  (read, file field reports, log debris loads) and viewer (read). Only the
+  SHA-256 of a key is stored. Every field report, review, key and recovery
+  change is in the audit log with the person's name.
+* **Field photos are private.** They are decoded and re-encoded before they
+  are kept (no EXIF, no other file types). Photos, reporter names, notes and
+  keys use a strict check that `NCR_PUBLIC_READ` never opens.
 * `NCR_DEV_OPEN=1` disables auth for local development only; the server
   refuses to combine it with a non-loopback bind.
 * HTTPS is terminated by Caddy (automatic certificates for a real domain).
@@ -156,3 +170,11 @@ Verified by blackholing hosts in the container (`--add-host=<host>:127.0.0.1`).
 | `NCR_RATE_LOOKUP_PER_MIN` | 20 | public street check and owner records, per client |
 | `NCR_CSP_CONNECT` | (none) | extra origins the browser may call directly |
 | `NCR_DEV_OPEN` | off | local development only |
+| `NCR_KEYS_FILE` | `data/keys.json` | personal keys (admin, inspector, viewer), stored as SHA-256 only |
+| `NCR_FIELD_DIR` | `data/field` | field reports and their re-encoded photos |
+| `NCR_FIELD_PUBLIC` | off | `1` opens resident photo reports (kept unconfirmed until an inspector confirms) |
+| `NCR_FIELD_AI_MODEL` | `claude-opus-5-5` | model for the suggested level on a field photo (needs `ANTHROPIC_API_KEY`) |
+| `NCR_RATE_FIELD_PER_MIN` | 120 | field report uploads per client (an outbox sends many at once) |
+| `NCR_BASELINE_DIR` | `data/baseline` | county baselines from the USACE structure inventory |
+| `NCR_RECOVERY_DIR` | `data/recovery` | debris loads and Public Assistance projects, one append-only file per incident |
+| `NCR_PUBLIC_READ` | off | demo switch: anyone may read assessment data; field photos, names and keys stay private |

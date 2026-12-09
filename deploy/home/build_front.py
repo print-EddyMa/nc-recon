@@ -2,8 +2,8 @@
 
     pipeline/.venv/bin/python deploy/home/build_front.py --api https://x.trycloudflare.com --out ~/ncrecon-live/site
 
-Writes <out>/dist (the web app, built same-origin, with the launch page at
-/about/) and <out>/netlify.toml, which proxies the API paths to the server on
+Writes <out>/dist (the short home page at /, the web app at /app/, built
+same-origin) and <out>/netlify.toml, which proxies the API paths to the server on
 this computer through the tunnel and adds the proxy secret header the server
 checks (NCR_PROXY_SECRET). netlify.toml sits outside the published folder, so
 the secret and the tunnel address are never served.
@@ -31,37 +31,58 @@ API_PATHS = ("/ops", "/areas", "/assess", "/catalog", "/events", "/feed", "/tile
 LOCAL_ONLY = ("tiles", "demo", "intro")
 
 
-def build_app(dist: str) -> None:
+def build_app(dist: str, everything: bool = False) -> None:
+    """The app at /app/ (built with that base); with `everything` the pitch
+    demo and intro are built too, at the site root (/demo.html, /intro.html)."""
+    app = os.path.join(dist, "app")
+    vite = os.path.join(WEB, "node_modules", ".bin", "vite")
     env = dict(os.environ, VITE_SAME_ORIGIN="1")
     env.pop("VITE_API_URL", None)
-    subprocess.run([os.path.join(WEB, "node_modules", ".bin", "vite"), "build", "--outDir", dist, "--emptyOutDir"],
-                   cwd=WEB, env=env, check=True, stdout=subprocess.DEVNULL)
+    env.pop("VITE_BASE", None)
+    shutil.rmtree(dist, ignore_errors=True)
+    if everything:
+        # NCR_PUBLIC_READ=1: the pitch demo and intro, with their imagery
+        subprocess.run([vite, "build", "--config", "vite.demo.config.ts", "--outDir", dist, "--emptyOutDir"],
+                       cwd=WEB, env=env, check=True, stdout=subprocess.DEVNULL)
+        for name in ("tiles", "data"):          # /tiles is proxied to the server; data belongs to the app
+            shutil.rmtree(os.path.join(dist, name), ignore_errors=True)
+    subprocess.run([vite, "build", "--outDir", app, "--emptyOutDir"],
+                   cwd=WEB, env={**env, "VITE_BASE": "/app/"}, check=True, stdout=subprocess.DEVNULL)
+    # /tiles is proxied to the server, so static copies would never be served
+    shutil.rmtree(os.path.join(app, "tiles"), ignore_errors=True)
+    if everything:
+        return
     for name in LOCAL_ONLY:
-        shutil.rmtree(os.path.join(dist, name), ignore_errors=True)
-    data = os.path.join(dist, "data")
+        shutil.rmtree(os.path.join(app, name), ignore_errors=True)
+    data = os.path.join(app, "data")
     for f in os.listdir(data) if os.path.isdir(data) else []:
         if f.endswith(".geojson"):                      # building-level calls stay private
             os.remove(os.path.join(data, f))
 
 
-def add_about(dist: str) -> None:
-    """The launch page (site/index.html), served at /about/."""
-    about = os.path.join(dist, "about")
-    os.makedirs(os.path.join(about, "assets"), exist_ok=True)
-    shutil.copy(os.path.join(SITE, "index.html"), about)
-    shutil.copy(os.path.join(SITE, "logo.svg"), about)
-    shutil.copytree(os.path.join(SITE, "assets", "web"), os.path.join(about, "assets", "web"), dirs_exist_ok=True)
+def add_home(dist: str) -> None:
+    """The short home page (site/home.html) at /, with its photo, fonts and mark."""
+    web = os.path.join(dist, "assets", "web")
+    os.makedirs(os.path.join(web, "fonts"), exist_ok=True)
+    shutil.copy(os.path.join(SITE, "home.html"), os.path.join(dist, "index.html"))
+    shutil.copy(os.path.join(SITE, "logo.svg"), dist)
+    for f in ("hero.webp", "hero-960.webp", "fonts/archivo-latin-standard-normal.woff2",
+              "fonts/ibm-plex-mono-latin-500-normal.woff2", "fonts/OFL-Archivo.txt", "fonts/OFL-IBM-Plex-Mono.txt"):
+        shutil.copy(os.path.join(SITE, "assets", "web", f), os.path.join(web, f))
+    og = os.path.join(WEB, "public", "og-image.png")
+    if os.path.exists(og):
+        shutil.copy(og, dist)
 
 
 def write_headers(dist: str) -> None:
     from terratriage.ops import guard
 
-    h = guard.security_headers(dist)
+    h = guard.security_headers(os.path.join(dist, "app"))
     csp = h.pop("Content-Security-Policy")
     lines = ["/*"] + [f"  {k}: {v}" for k, v in h.items()]
-    # the app's strict policy goes on the app document only; /about/ is a
-    # separate page with its own inline scripts and is not given it
-    for path in ("/", "/index.html"):
+    # the app's strict policy goes on the app document; the home page and the
+    # pitch demo are separate pages with their own inline scripts
+    for path in ("/app/", "/app/index.html"):
         lines += [path, f"  Content-Security-Policy: {csp}"]
     with open(os.path.join(dist, "_headers"), "w") as fh:
         fh.write("\n".join(lines) + "\n")
@@ -74,7 +95,9 @@ def write_netlify_toml(out: str, api: str, secret: str) -> None:
         for frm, to in ((p, f"{api}{p}"), (f"{p}/*", f"{api}{p}/:splat")):
             rules.append(f'[[redirects]]\n  from = "{frm}"\n  to = "{to}"\n  status = 200\n  force = true\n'
                          f'  headers = {{X-Ncr-Proxy = "{secret}"}}\n')
-    rules.append('[[redirects]]\n  from = "/about"\n  to = "/about/"\n  status = 301\n')
+    # the old launch page and the app's old address
+    rules.append('[[redirects]]\n  from = "/about/*"\n  to = "/"\n  status = 301\n')
+    rules.append('[[redirects]]\n  from = "/about"\n  to = "/"\n  status = 301\n')
     toml = '[build]\n  publish = "dist"\n  command = ""\n\n' + "\n".join(rules)
     path = os.path.join(out, "netlify.toml")
     with open(path, "w") as fh:
@@ -94,14 +117,15 @@ def main() -> None:
     out = os.path.expanduser(a.out)
     dist = os.path.join(out, "dist")
     os.makedirs(out, exist_ok=True)
+    everything = os.environ.get("NCR_PUBLIC_READ", "").strip() == "1"
     if not a.skip_build or not os.path.isdir(dist):
-        build_app(dist)
-        add_about(dist)
+        build_app(dist, everything)
+        add_home(dist)
         write_headers(dist)
     write_netlify_toml(out, a.api, secret)
     leaks = [os.path.join(r, f) for r, _, fs in os.walk(dist) for f in fs if f.endswith(".geojson")
              and os.path.basename(r) == "data"]
-    if leaks:
+    if leaks and not everything:
         sys.exit(f"building-level files would be published: {leaks}")
     print(f"front end ready in {out} (API {a.api})")
 

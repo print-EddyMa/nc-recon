@@ -41,6 +41,13 @@ pipeline/data/model/weights/*
 !pipeline/data/model/weights/ncrecon-dmg-v0.prereg.altadena.json
 # NC Recon Verify store: judgments carry verifier names
 pipeline/data/truth/*
+# county system: field photos and reports, key hashes, recovery ledgers, baselines
+pipeline/data/field/
+pipeline/data/keys.json
+pipeline/data/recovery/
+pipeline/data/baseline/
+# history-and-benchmark corpus: bulk OpenFEMA parquet and derived tables (rebuilt by run.py corpus-*)
+pipeline/data/corpus/
 pipeline/vendor_xview2_1st/
 
 # web build

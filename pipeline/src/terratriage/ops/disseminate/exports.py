@@ -145,11 +145,18 @@ def fema_ia_rows(fc: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[list[d
         if dwelling is None:
             skipped += 1
             continue
-        lvl = p.get("damage_level")
+        field_lvl = p.get("field_level")
+        fr = p.get("field_report") or {}
+        lvl = field_lvl or p.get("damage_level")
         fema = p.get("fema") or {}
         probs = p.get("damage_probs") or {}
         reasons = [r.replace("_", " ").lower() for r in (p.get("review_reasons") or [])]
-        if lvl:
+        if field_lvl:
+            remote = p.get("damage_level")
+            narrative = (f"Field assessed by {fr.get('by') or 'an inspector'} on {(fr.get('utc') or '')[:10]} "
+                         f"(NC Recon field report {fr.get('report_id')}, with photo); the remote call from imagery was "
+                         f"{FEMA_LABEL.get(remote, remote) if remote else 'not made'}.")
+        elif lvl:
             narrative = (f"Remote assessment by NC Recon from imagery dated "
                          f"{fema.get('IMG_DATE') or fema.get('IMG_DATE_RANGE') or 'unknown'}; "
                          f"P({FEMA_LABEL.get(lvl, lvl)}) = {round(100 * (probs.get(lvl) or 0))}%"
@@ -161,7 +168,7 @@ def fema_ia_rows(fc: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[list[d
         out = {
             "incident_id_number": fema.get("DIS_NUMBER") or (ev.get("declarations") or [""])[0],
             "incident_begin_date": ev.get("incident_begin") or fema.get("EVENT_DATE"),
-            "collection_date": fema.get("IMG_DATE") or "",
+            "collection_date": (fr.get("utc") or "")[:10] if field_lvl else (fema.get("IMG_DATE") or ""),
             "event_name": ev.get("name") or fema.get("EVENT_NAME"),
             "street_address": addr.split(",")[0].strip() if addr else "",
             "stateterritory": state,
@@ -177,11 +184,11 @@ def fema_ia_rows(fc: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[list[d
             "is_this_home_occupied_at_least_": "unknown",
             "are_the_utilities_functional": "unknown",
             "additional_narrative": narrative,
-            "date_and_time_of_assessment": generated,
+            "date_and_time_of_assessment": fr.get("utc") if field_lvl else generated,
             "ncr_id": p["ncr_id"],
-            "ncr_assessment_type": fema.get("ASMT_TYPE") or ("Remote Sensing" if lvl else "Unknown"),
-            "ncr_probability": round(probs.get(lvl) or 0, 3) if lvl else None,
-            "ncr_needs_review": "yes" if p.get("needs_review") else "no",
+            "ncr_assessment_type": "Field" if field_lvl else (fema.get("ASMT_TYPE") or ("Remote Sensing" if lvl else "Unknown")),
+            "ncr_probability": None if field_lvl else (round(probs.get(lvl) or 0, 3) if lvl else None),
+            "ncr_needs_review": "yes" if p.get("needs_review") and not field_lvl else "no",
             "ncr_usng_10m": p.get("usng_10m"),
             "ncr_lat": row["lat"], "ncr_lon": row["lon"],
         }
@@ -273,6 +280,9 @@ def export_area(area: str, mode: str = "responder", out_dir: str | None = None) 
         raise PermissionError("public mode exports aggregates only: use `run.py ops-aggregate`")
     with open(os.path.join(OPS_OUT, f"{area}.geojson"), encoding="utf-8") as fh:
         fc = json.load(fh)
+    from ..field import overlay
+
+    overlay(area, fc["features"])
     rsp_path = os.path.join(OPS_OUT, f"{area}.responder.json")
     responder = {}
     if os.path.exists(rsp_path):

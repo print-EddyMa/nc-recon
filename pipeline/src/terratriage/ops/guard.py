@@ -29,6 +29,12 @@ FEED_PER_MIN = int(os.environ.get("NCR_RATE_FEED_PER_MIN", "120"))
 UPSTREAM_PER_MIN = int(os.environ.get("NCR_RATE_UPSTREAM_PER_MIN", "30"))
 # the public "is my house OK?" check: low, so nobody can sweep a town with it
 LOOKUP_PER_MIN = int(os.environ.get("NCR_RATE_LOOKUP_PER_MIN", "20"))
+# field reports: a phone that was offline sends its whole outbox at once
+FIELD_PER_MIN = int(os.environ.get("NCR_RATE_FIELD_PER_MIN", "120"))
+# live map relays that a page polls (aircraft every 15 s) or opens one at a
+# time (a camera still): their own bucket, so a watch-floor screen left open
+# cannot use up the feed bucket the rest of the map reads from
+LIVE_PER_MIN = int(os.environ.get("NCR_RATE_LIVE_PER_MIN", "60"))
 WINDOW_S = 60.0
 EXEMPT_PATHS = ("/health",)
 
@@ -109,18 +115,25 @@ LIMITER = RateLimiter()
 
 
 def _upstream(path: str) -> bool:
-    return path == "/ops/coverage" or (path.startswith("/ops/photos/") and "/thumb/" in path)
+    return path in ("/ops/coverage", "/ops/field/suggest") or (path.startswith("/ops/photos/") and "/thumb/" in path)
 
 
 def limit_for(method: str, path: str) -> tuple[str, int]:
     """(bucket, requests per minute) for a request. One bucket per class so a
     burst of map reads cannot lock an analyst out of submitting a label."""
-    if _upstream(path):
+    if _upstream(path) or (path.startswith("/ops/areas/") and (path.endswith("/opera") or (
+            method == "POST" and path.endswith("/alphaearth")))):
         return "upstream", UPSTREAM_PER_MIN
-    if path == "/ops/lookup" or path.startswith("/ops/owner/record") or path == "/ops/owner/chip":
+    if path.startswith("/ops/corpus/"):   # parquet reads: kept off the cheap read bucket
         return "lookup", LOOKUP_PER_MIN
+    if path in ("/ops/lookup", "/ops/owner/chip", "/ops/field/public") or path.startswith("/ops/owner/record"):
+        return "lookup", LOOKUP_PER_MIN
+    if method == "POST" and path == "/ops/field/reports":
+        return "field", FIELD_PER_MIN
     if method in ("POST", "PUT", "PATCH", "DELETE"):
         return "write", WRITE_PER_MIN
+    if path == "/feed/aircraft" or path.startswith("/feed/camera/"):
+        return "live", LIVE_PER_MIN
     if path.startswith("/feed/"):
         return "feed", FEED_PER_MIN
     return "read", READ_PER_MIN
@@ -218,7 +231,8 @@ def offline() -> bool:
 # instead of hanging on upstream timeouts
 _NEEDS_NETWORK = (("POST", "/ops/assess"), ("POST", "/ops/events"), ("GET", "/ops/coverage"),
                   ("GET", "/ops/areas/*/fema-assistance"), ("POST", "/ops/areas/*/reassess"),
-                  ("POST", "/ops/areas/*/response"), ("GET", "/feed/"))
+                  ("POST", "/ops/areas/*/response"), ("POST", "/ops/areas/*/alphaearth"),
+                  ("GET", "/ops/areas/*/opera"), ("GET", "/feed/"))
 
 
 def needs_network(method: str, path: str) -> bool:

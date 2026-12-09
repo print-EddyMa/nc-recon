@@ -27,7 +27,8 @@ alive() { [ -f "$RUN/$1.pid" ] && kill -0 "$(cat "$RUN/$1.pid")" 2>/dev/null; }
 
 case "${1:-}" in
 setup)
-  mkdir -p "$LIVE/data/output/ops" "$LIVE/data/labels" "$LIVE/data/truth" "$LIVE/data/cache" "$RUN" "$LIVE/site"
+  mkdir -p "$LIVE/data/output/ops" "$LIVE/data/labels" "$LIVE/data/truth" "$LIVE/data/cache" \
+           "$LIVE/data/field" "$LIVE/data/baseline" "$LIVE/data/recovery" "$RUN" "$LIVE/site"
   chmod 700 "$LIVE"
   # a copy of the assessments, so this server never shares a data folder with a dev server
   if [ ! -f "$LIVE/data/ops_registry.yaml" ]; then
@@ -60,6 +61,8 @@ start)
       NCR_OPS_REGISTRY="$LIVE/data/ops_registry.yaml" NCR_OPS_OUT="$LIVE/data/output/ops" \
       NCR_OPS_CACHE="$LIVE/data/cache" NCR_JOBS_FILE="$LIVE/data/jobs.json" \
       NCR_LABELS_DIR="$LIVE/data/labels" NCR_TRUTH_DIR="$LIVE/data/truth" NCR_AUDIT_LOG="$LIVE/data/audit.log" \
+      NCR_FIELD_DIR="$LIVE/data/field" NCR_BASELINE_DIR="$LIVE/data/baseline" \
+      NCR_RECOVERY_DIR="$LIVE/data/recovery" NCR_KEYS_FILE="$LIVE/data/keys.json" \
       NCR_RAW_DIR="$REPO/pipeline/data/raw" \
       nohup "$PY" server.py </dev/null >"$RUN/server.log" 2>&1 &
     echo $! >"$RUN/server.pid"

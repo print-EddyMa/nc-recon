@@ -1,0 +1,147 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.a1fa0548330c39dbada0b669366e6732b1f716eb.001.1",
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -82.57,
+       35.38
+      ],
+      [
+       -82.5,
+       35.37
+      ],
+      [
+       -82.54,
+       35.29
+      ],
+      [
+       -82.67,
+       35.21
+      ],
+      [
+       -82.74,
+       35.26
+      ],
+      [
+       -82.61,
+       35.34
+      ],
+      [
+       -82.57,
+       35.38
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.a1fa0548330c39dbada0b669366e6732b1f716eb.001.1",
+    "id": "urn:oid:2.49.0.1.840.0.a1fa0548330c39dbada0b669366e6732b1f716eb.001.1",
+    "areaDesc": "Henderson, NC; Transylvania, NC",
+    "affectedZones": [
+     "https://api.weather.gov/zones/county/NCC089",
+     "https://api.weather.gov/zones/county/NCC175"
+    ],
+    "effective": "2026-12-07T19:58:00-05:00",
+    "expires": "2026-12-08T10:00:00-05:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "severity": "Severe",
+    "certainty": "Observed",
+    "urgency": "Immediate",
+    "event": "Flood Warning",
+    "senderName": "NWS Greenville-Spartanburg SC",
+    "headline": "Flood Warning issued December 7 at 7:58PM EST until December 8 at 9:56AM EST by NWS Greenville-Spartanburg SC"
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.d091a0749a16a290672c98469ecde207061fff15.001.1",
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -82.57,
+       35.38
+      ],
+      [
+       -82.57,
+       35.41
+      ],
+      [
+       -82.62,
+       35.5
+      ],
+      [
+       -82.54,
+       35.5
+      ],
+      [
+       -82.5,
+       35.4
+      ],
+      [
+       -82.5,
+       35.37
+      ],
+      [
+       -82.57,
+       35.38
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.d091a0749a16a290672c98469ecde207061fff15.001.1",
+    "id": "urn:oid:2.49.0.1.840.0.d091a0749a16a290672c98469ecde207061fff15.001.1",
+    "areaDesc": "Buncombe, NC; Henderson, NC",
+    "affectedZones": [
+     "https://api.weather.gov/zones/county/NCC021",
+     "https://api.weather.gov/zones/county/NCC089"
+    ],
+    "effective": "2026-12-07T19:58:00-05:00",
+    "expires": "2026-12-08T08:00:00-05:00",
+    "status": "Actual",
+    "messageType": "Alert",
+    "severity": "Minor",
+    "certainty": "Observed",
+    "urgency": "Expected",
+    "event": "Flood Advisory",
+    "senderName": "NWS Greenville-Spartanburg SC",
+    "headline": "Flood Advisory issued December 7 at 7:58PM EST by NWS Greenville-Spartanburg SC"
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:fixture.zone-only",
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:fixture.zone-only",
+    "id": "https://api.weather.gov/alerts/urn:oid:fixture.zone-only",
+    "areaDesc": "Buncombe, NC; Henderson, NC",
+    "affectedZones": [
+     "https://api.weather.gov/zones/forecast/NCZ053"
+    ],
+    "effective": "2026-12-07T19:58:00-05:00",
+    "expires": "2026-12-08T08:00:00-05:00",
+    "status": "Actual",
+    "messageType": "Alert",
+    "severity": "Moderate",
+    "certainty": "Observed",
+    "urgency": "Expected",
+    "event": "Wind Advisory",
+    "senderName": "NWS Greenville-Spartanburg SC",
+    "headline": "Flood Advisory issued December 7 at 7:58PM EST by NWS Greenville-Spartanburg SC"
+   }
+  }
+ ],
+ "title": "Current watches, warnings, and advisories for North Carolina",
+ "updated": "2026-12-08T04:23:45+00:00",
+ "_fixture_note": "api.weather.gov/alerts/active?area=NC captured 2026-12-08 (two live alerts, geometry simplified); the third alert is the second one copied with a null geometry and a forecast zone, to exercise zone fill"
+}

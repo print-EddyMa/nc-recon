@@ -1,10 +1,11 @@
 # NC Recon from this computer
 
-The public site, https://ncrecon.netlify.app, is the NC Recon app. Netlify
+The public site, https://ncrecon.netlify.app, is a short home page
+(`site/home.html`) with the NC Recon app at https://ncrecon.netlify.app/app/. Netlify
 serves the front end. Every data request (`/ops`, `/areas`, `/assess`,
 `/catalog`, `/events`, `/feed`, `/tiles`, `/health`) passes through to the NC
-Recon server on this computer by a Cloudflare tunnel. The launch page is at
-https://ncrecon.netlify.app/about/.
+Recon server on this computer by a Cloudflare tunnel. Old links to the app
+(`/#/ops/...`, owner record links) redirect to `/app/`.
 
 ```
 visitor -> ncrecon.netlify.app -> Cloudflare tunnel -> server on this computer (127.0.0.1:8100)

@@ -241,6 +241,29 @@ export default function Help() {
             </p>
           </Section>
 
+          <Section id="field" title="Field: photo reports">
+            <p>
+              On a phone, open <b>Field</b>, take a photo, pick the building from the list of the nearest ones and
+              choose a damage level. Reports wait on the phone until there is signal, and a resend never files twice.
+              An inspector&apos;s call replaces the imagery call for that building in the counts, the losses and the
+              FEMA packet, which keeps the imagery call in its narrative. A resident&apos;s report counts only once an
+              inspector confirms it. With an Anthropic key on the server, Claude suggests a level from the photo
+              alone; the inspector decides.
+            </p>
+          </Section>
+
+          <Section id="county" title="County: baseline, recovery, team">
+            <p>
+              <b>Baseline</b> records every building in the county from the USACE National Structure Inventory before
+              anything happens: use, stories, value and flood zone. Build it before an event so field reports carry a
+              dollar value from day one. <b>Recovery</b> tracks debris loads (truck capacity times how full it was,
+              as monitors record it) and FEMA Public Assistance projects by category A to G, with estimated,
+              claimed, obligated and paid amounts, and downloads as Excel. Every change is kept, never overwritten.
+              <b>Team</b> issues a personal key to each person (admin, inspector or viewer) so every report has a
+              name on it.
+            </p>
+          </Section>
+
           <Section id="limits" title="What it cannot see">
             <ul className="list-disc space-y-1 pl-5">
               <li>Flood damage inside a home is usually invisible from above.</li>
@@ -282,8 +305,9 @@ export default function Help() {
 
           <Section id="access" title="Access and privacy">
             <p>
-              Building-level results, image chips, addresses, labels, exports, briefs and response products need the
-              service token: set it with the key in the top bar; it stays in this browser. The public summary holds
+              Building-level results, image chips, addresses, labels, exports, briefs and response products need a
+              key: your personal key, or the service token for admins. Set it with the key in the top bar; it stays
+              in this browser. Field photos, reporter names and notes are never public. The public summary holds
               no addresses and withholds counts under 5.
             </p>
             <p className="mt-2">
@@ -301,8 +325,16 @@ export default function Help() {
               Inventory, OpenStreetMap (ODbL), state orthoimagery (NC OneMap), USDA NAIP, NOAA NGS Emergency Response
               Imagery, Maxar Open Data (CC BY-NC 4.0), NIFC fire perimeters, USGS ShakeMap, NC Geological Survey
               landslides, CDC/ATSDR SVI, and NASA GIBS imagery on the Conditions map (GOES-East every 10 minutes,
-              VIIRS true colour, IMERG rain, SMAP soil moisture, OPERA surface water and Sentinel-1 radar). The status dot in the top bar shows each source's state and when it was last
-              checked. Details: docs/ops/DATA_SOURCES.md.
+              VIIRS true colour, IMERG rain, SMAP soil moisture, OPERA surface water and Sentinel-1 radar). The live
+              layers add the WPC excessive rainfall outlook, FAA temporary flight restrictions, NASA FIRMS fire
+              detections, aircraft from adsb.lol (ODbL) and NCDOT camera stills. The status dot in the top bar shows
+              each source's state and when it was last checked.
+            </p>
+            <p>
+              <a className="underline" href="#/sources">
+                Every connector, its licence and what it is used for
+              </a>
+              . Details: docs/ops/DATA_SOURCES.md.
             </p>
           </Section>
 

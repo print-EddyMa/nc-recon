@@ -116,6 +116,7 @@ from terratriage.ops.offline.api import router as offline_router  # noqa: E402
 from terratriage.ops.owner_api import router as owner_router  # noqa: E402
 from terratriage.ops.sitbrief_api import router as sitbrief_router  # noqa: E402
 from terratriage.ops.selfcheck_api import router as checks_router  # noqa: E402
+from terratriage.ops.county_api import router as county_router  # noqa: E402
 
 app.include_router(ops_router)
 app.include_router(photos_router)
@@ -124,6 +125,9 @@ app.include_router(offline_router)
 app.include_router(sitbrief_router)
 app.include_router(checks_router)
 app.include_router(owner_router)
+app.include_router(county_router)
+app.include_router(__import__("terratriage.ops.corpus_api", fromlist=["router"]).router)  # history-and-benchmark corpus
+app.include_router(__import__("terratriage.ops.alphaearth_api", fromlist=["router"]).router)  # AlphaEarth change layer
 
 
 @app.middleware("http")
@@ -133,6 +137,9 @@ async def _guard(request: Request, call_next):
     if guard.refused_direct(request):
         # NCR_PROXY_SECRET: only the front proxy may reach this server
         return JSONResponse({"detail": "use the public site"}, status_code=403)
+    from terratriage.ops import auth as _auth
+
+    _auth.read_only_request.set(request.method in ("GET", "HEAD"))
     wait = guard.check(request)
     if wait:
         return JSONResponse(
@@ -270,7 +277,10 @@ from terratriage.ops.collect.base import USER_AGENT as _FEED_UA  # noqa: E402  (
 # legacy NWIS WaterServices (503 since Aug 2026, decommission Q1 2027) onto the
 # api.waterdata.usgs.gov OGC API, whose NC query needs a site-list join.
 _COMPOSED_TTL = {"usgs_water": 300, "drivenc_closures": 300, "drivenc_cameras": 3600, "nhc": 600,
-                 "fiman": 300, "power": 600, "shelters": 900}
+                 "fiman": 300, "power": 600, "shelters": 900,
+                 # live watch-floor feeds (ops/collect/live_feeds.py)
+                 "alerts": 120, "ero": 1800, "tfr": 600, "fires": 900}
+_LIVE_FEEDS = ("alerts", "ero", "tfr", "fires")
 
 
 def _composed(name: str) -> bytes:
@@ -289,7 +299,42 @@ def _composed(name: str) -> bytes:
               "nhc": nc_feeds.nhc_storms, "fiman": nc_feeds.fiman_gauges, "power": nc_feeds.duke_outages,
               "shelters": nc_feeds.fema_shelters}[name]
         return json.dumps(fn()).encode()
+    if name in _LIVE_FEEDS:
+        from terratriage.ops.collect import live_feeds
+
+        fn = {"alerts": live_feeds.nws_alerts, "ero": live_feeds.wpc_ero, "tfr": live_feeds.faa_tfrs,
+              "fires": live_feeds.firms_fires}[name]
+        return json.dumps(fn()).encode()
     raise KeyError(name)
+
+
+@app.get("/feed/aircraft")
+def feed_aircraft(lat: float, lon: float, nm: float = 40):
+    """Aircraft near a point in NC (adsb.lol, cached ~12 s per 0.1 degree cell)."""
+    from terratriage.ops.collect import live_feeds
+
+    try:
+        fc = live_feeds.aircraft(lat, lon, nm)
+    except ValueError as ex:
+        raise HTTPException(400, str(ex)) from ex
+    except Exception as ex:  # noqa: BLE001
+        print(f"[server] aircraft feed failed: {ex}")
+        return Response(content=b"{}", media_type="application/json", headers={"X-Stale": "miss"})
+    return JSONResponse(fc, headers={"Cache-Control": "public, max-age=10"})
+
+
+@app.get("/feed/camera/{cam}.jpg")
+def feed_camera(cam: str):
+    """One NCDOT DriveNC camera still, relayed and cached 60 s."""
+    from terratriage.ops.collect import live_feeds
+
+    try:
+        body = live_feeds.camera_still(cam)
+    except ValueError as ex:
+        raise HTTPException(400, str(ex)) from ex
+    except Exception as ex:  # noqa: BLE001
+        raise HTTPException(502, f"camera image unavailable: {str(ex)[:80]}") from ex
+    return Response(content=body, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=60"})
 
 
 @app.get("/feed/{name}")

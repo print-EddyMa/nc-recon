@@ -5,6 +5,7 @@
 # CPU build first to avoid the multi-GB CUDA wheels:
 #   pip install --index-url https://download.pytorch.org/whl/cpu torch==2.13.0 torchvision==0.28.0
 fastapi==0.141.1
+python-multipart==0.0.33
 uvicorn[standard]==0.52.4
 pydantic==2.13.5
 numpy==2.5.2
@@ -25,3 +26,6 @@ requests==2.34.2
 torch==2.13.0
 torchvision==0.28.0
 anthropic==2.8.0
+# history-and-benchmark corpus (ops/corpus): DuckDB over OpenFEMA parquet; the NFIP depth-damage model
+duckdb==2.0.1
+scikit-learn==1.9.1
