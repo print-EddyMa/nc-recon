@@ -802,9 +802,9 @@ def job_list(request: Request, authorization: str | None = Header(default=None))
 
 @router.delete("/areas/{area}")
 def delete_area(area: str, request: Request, authorization: str | None = Header(default=None)):
-    from . import jobs
+    from . import auth, jobs
 
-    _responder(request, authorization)
+    auth.check(authorization, keyed=True)       # never open: deleting needs an admin key
     _area(area)
     try:
         removed = jobs.delete_area(area)

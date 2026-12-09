@@ -5,7 +5,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button, Empty, Spinner, Tabs, Tag } from "../components/ui/kit";
-import { responderToken } from "../lib/ops";
 import {
   addRecord,
   buildBaseline,
@@ -52,7 +51,7 @@ export default function County() {
   const [me, setMe] = useState<Me | null | "none">(null);
   const [tab, setTab] = useState<Tab>("baseline");
   useEffect(() => {
-    if (!responderToken()) return setMe("none");
+    // an open server answers without a key; otherwise /me needs one
     loadMe().then(setMe, () => setMe("none"));
   }, []);
   if (me === null)
@@ -81,12 +80,13 @@ export default function County() {
           items={[
             { id: "baseline", label: "Baseline" },
             { id: "recovery", label: "Recovery" },
-            { id: "team", label: "Team", hidden: me.role !== "admin" },
+            // managing keys always needs a real admin key, even on an open server
+            { id: "team", label: "Team", hidden: me.role !== "admin" || !me.key_id },
           ]}
         />
         {tab === "baseline" && <Baseline me={me} />}
         {tab === "recovery" && <Recovery me={me} />}
-        {tab === "team" && me.role === "admin" && <Team />}
+        {tab === "team" && me.role === "admin" && me.key_id && <Team />}
       </div>
     </div>
   );

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { toast } from "sonner";
 import { Button, Empty, Icon, Spinner, Tabs, Tag } from "../components/ui/kit";
 import { API_URL } from "../lib/catalog";
-import { authHeaders, FEMA_HEX, responderToken, type FemaClass } from "../lib/ops";
+import { authHeaders, FEMA_HEX, type FemaClass } from "../lib/ops";
 import {
   discardPending,
   flushOutbox,
@@ -73,7 +73,7 @@ export default function Field() {
   const [me, setMe] = useState<Me | null | "none">(null);
   const outbox = useOutbox();
   useEffect(() => {
-    if (!responderToken()) return setMe("none");
+    // an open server answers without a key; otherwise /me needs one
     loadMe().then(setMe, () => setMe("none"));
   }, []);
 
@@ -97,9 +97,11 @@ export default function Field() {
       <div className="mx-auto max-w-lg px-4 pb-10 pt-3">
         <div className="flex items-baseline justify-between">
           <h1 className="title-display text-[20px] text-ink">Field</h1>
-          <span className="text-xs text-ink-faint">
-            {me.name} · {me.role}
-          </span>
+          {me.key_id && (
+            <span className="text-xs text-ink-faint">
+              {me.name} · {me.role}
+            </span>
+          )}
         </div>
         <Outbox items={outbox} />
         <Tabs

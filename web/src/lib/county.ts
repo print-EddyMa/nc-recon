@@ -20,6 +20,8 @@ export interface Me {
   name: string;
   role: Role;
   key_id: string | null;
+  /** the server needs no key (NCR_OPEN_ACCESS) */
+  open?: boolean;
 }
 
 async function detail(r: Response, fallback: string): Promise<string> {

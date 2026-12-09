@@ -54,6 +54,7 @@ def county(tmp_path, monkeypatch):
     monkeypatch.setenv("TERRATRIAGE_TOKEN", "admin-token")
     monkeypatch.delenv("NCR_DEV_OPEN", raising=False)
     monkeypatch.delenv("NCR_PUBLIC_READ", raising=False)
+    monkeypatch.delenv("NCR_OPEN_ACCESS", raising=False)
     monkeypatch.delenv("NCR_PROXY_SECRET", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     feats = [_feat(i, "destroyed" if i < 3 else "no_damage") for i in range(6)]
@@ -105,7 +106,7 @@ def test_keys_store_only_a_hash_and_revoke(county):
 def test_roles_decide_what_a_key_can_do(county, client):
     viewer, inspector = _key("viewer", "Vi"), _key("inspector", "In")
     assert client.get("/ops/me", headers=inspector).json() == {"name": "In", "role": "inspector",
-                                                                "key_id": keys.list_keys()[1]["id"]}
+                                                                "key_id": keys.list_keys()[1]["id"], "open": False}
     assert client.get("/ops/field/reports", headers=viewer).status_code == 200
     assert _post_report(client, viewer).status_code == 403
     assert _post_report(client, inspector).status_code == 200
@@ -127,6 +128,22 @@ def test_public_read_never_opens_field_material(county, client, monkeypatch):
                  "/ops/keys", "/ops/recovery", "/ops/baseline", "/ops/field/nearby?lon=-82.4&lat=35.6"):
         assert client.get(path).status_code == 401, path
     assert client.get("/ops/areas/town").status_code == 200   # the demo switch still opens the assessment
+
+
+def test_open_access_needs_no_key_except_for_keys_and_deleting(county, client, monkeypatch):
+    monkeypatch.setenv("NCR_OPEN_ACCESS", "1")
+    assert client.get("/ops/me").json() == {"name": "public", "role": "admin", "key_id": None, "open": True}
+    # day-to-day work is open: field reports, county records, responder data
+    assert _post_report(client, {}).status_code == 200
+    for path in ("/ops/field/reports", "/ops/field/summary", "/ops/baseline", "/ops/recovery", "/ops/areas/town"):
+        assert client.get(path).status_code == 200, path
+    # keys and deleting an assessment still need a real admin key
+    assert client.get("/ops/keys").status_code == 401
+    assert client.post("/ops/keys", json={"name": "X", "role": "admin"}).status_code == 401
+    assert client.delete("/ops/areas/town").status_code == 401
+    assert client.get("/ops/keys", headers=ADMIN).status_code == 200
+    # a key still identifies its holder
+    assert client.get("/ops/me", headers=_key("inspector", "In")).json()["name"] == "In"
 
 
 # ----------------------------------------------------------------- field --

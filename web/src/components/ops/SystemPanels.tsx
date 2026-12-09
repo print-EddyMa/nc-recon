@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { API_URL } from "../../lib/catalog";
 import { HIDDEN, ROW_STATUS, STATUS_WORD, useHealth } from "../../lib/health";
+import { loadMe } from "../../lib/county";
 import {
   ago,
   fmtAge,
@@ -101,6 +102,12 @@ export function AccessButton() {
   const [tok, setTok] = useState(responderToken());
   const [who, setWho] = useState(labelerName());
   const signed = !!responderToken();
+  // on an open server nobody needs a key: the button shrinks to an icon for admins
+  const [serverOpen, setServerOpen] = useState(false);
+  useEffect(() => {
+    if (signed) return;
+    loadMe().then((m) => setServerOpen(!!m.open), () => setServerOpen(false));
+  }, [signed]);
   return (
     <Popover
       label="Responder access"
@@ -109,11 +116,13 @@ export function AccessButton() {
           onClick={toggle}
           aria-expanded={open}
           aria-controls={id}
-          title={signed ? "Responder access is set in this browser" : "Set responder access"}
+          title={signed ? "Responder access is set in this browser" : serverOpen ? "Admin key (optional)" : "Set responder access"}
           className="pressable inline-flex h-8 items-center gap-1.5 rounded border border-line bg-surface px-2 text-[13px] text-ink-dim hover:text-ink sm:px-2.5"
         >
           <Icon name="key" className={signed ? "text-accent" : ""} />
-          <span className="hidden lg:inline">{signed ? (labelerName() || "Responder") : "Sign in"}</span>
+          {!(serverOpen && !signed) && (
+            <span className="hidden lg:inline">{signed ? (labelerName() || "Responder") : "Sign in"}</span>
+          )}
         </button>
       )}
     >

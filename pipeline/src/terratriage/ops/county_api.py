@@ -62,8 +62,10 @@ async def _read_upload(photo: UploadFile) -> bytes:
 # --------------------------------------------------------------------------- #
 @router.get("/me")
 def me(authorization: str | None = Header(default=None)):
+    from .auth import open_access
+
     p = require(authorization, ANY)
-    return {"name": p.name, "role": p.role, "key_id": p.key_id}
+    return {"name": p.name, "role": p.role, "key_id": p.key_id, "open": open_access()}
 
 
 class NewKey(BaseModel):
@@ -74,13 +76,13 @@ class NewKey(BaseModel):
 
 @router.get("/keys")
 def list_keys(authorization: str | None = Header(default=None)):
-    require(authorization, ADMIN)
+    require(authorization, ADMIN, keyed=True)
     return keys.list_keys()
 
 
 @router.post("/keys")
 def new_key(body: NewKey, request: Request, authorization: str | None = Header(default=None)):
-    p = require(authorization, ADMIN)
+    p = require(authorization, ADMIN, keyed=True)
     try:
         row, secret = keys.create(body.name, body.role, body.county, created_by=p.name)
     except ValueError as e:
@@ -91,7 +93,7 @@ def new_key(body: NewKey, request: Request, authorization: str | None = Header(d
 
 @router.post("/keys/{key_id}/revoke")
 def revoke_key(key_id: str, request: Request, authorization: str | None = Header(default=None)):
-    p = require(authorization, ADMIN)
+    p = require(authorization, ADMIN, keyed=True)
     try:
         row = keys.revoke(key_id)
     except KeyError:
