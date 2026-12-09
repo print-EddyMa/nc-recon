@@ -66,6 +66,9 @@ def add_home(dist: str) -> None:
     os.makedirs(os.path.join(web, "fonts"), exist_ok=True)
     shutil.copy(os.path.join(SITE, "home.html"), os.path.join(dist, "index.html"))
     shutil.copy(os.path.join(SITE, "logo.svg"), dist)
+    # search engines: crawl rules (the API paths stay out) and the page list
+    for f in ("robots.txt", "sitemap.xml"):
+        shutil.copy(os.path.join(SITE, f), dist)
     for f in ("hero.webp", "hero-960.webp", "fonts/archivo-latin-standard-normal.woff2",
               "fonts/ibm-plex-mono-latin-500-normal.woff2", "fonts/OFL-Archivo.txt", "fonts/OFL-IBM-Plex-Mono.txt"):
         shutil.copy(os.path.join(SITE, "assets", "web", f), os.path.join(web, f))

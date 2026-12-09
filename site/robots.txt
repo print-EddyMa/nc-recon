@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+# the data service behind the app: not pages, and not for crawling
+Disallow: /ops/
+Disallow: /areas/
+Disallow: /assess
+Disallow: /catalog/
+Disallow: /events
+Disallow: /feed/
+Disallow: /tiles/
+Disallow: /health
+
+Sitemap: https://ncrecon.com/sitemap.xml
