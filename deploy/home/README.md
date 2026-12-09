@@ -1,5 +1,9 @@
 # NC Recon from this computer
 
+> **Current setup (2026-12-08): Cloudflare.** ncrecon.com is a Cloudflare Worker that reaches this
+> computer through a private tunnel; see `deploy/cloudflare/README.md`. The Netlify notes below
+> describe the earlier setup and still work with `NCR_FRONT_TARGET=netlify`.
+
 The public site, https://ncrecon.netlify.app, is a short home page
 (`site/home.html`) with the NC Recon app at https://ncrecon.netlify.app/app/. Netlify
 serves the front end. Every data request (`/ops`, `/areas`, `/assess`,
