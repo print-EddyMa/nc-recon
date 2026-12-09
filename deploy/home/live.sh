@@ -73,22 +73,66 @@ start)
   fi
   i=0; until curl -fs "http://127.0.0.1:$PORT/health" >/dev/null; do
     i=$((i+1)); [ $i -lt 60 ] || { echo "server did not start: $RUN/server.log"; exit 1; }; sleep 1; done
-  if ! alive tunnel; then
-    : >"$RUN/tunnel.log"
-    nohup cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:$PORT" </dev/null >"$RUN/tunnel.log" 2>&1 &
-    echo $! >"$RUN/tunnel.pid"
+  # Cloudflare (deploy/cloudflare/README.md): a named tunnel run by its token;
+  # the ncrecon.com Worker reaches this server through it by a Workers VPC
+  # binding, so the server has no public address and the site never changes
+  if [ -n "${NCR_TUNNEL_TOKEN:-}" ]; then
+    if ! alive tunnel; then
+      : >"$RUN/tunnel.log"
+      # the token goes by environment, never on the command line (ps would show it)
+      TUNNEL_TOKEN="$NCR_TUNNEL_TOKEN" nohup cloudflared tunnel --no-autoupdate run \
+        </dev/null >"$RUN/tunnel.log" 2>&1 &
+      echo $! >"$RUN/tunnel.pid"
+    fi
+    i=0; until grep -q "Registered tunnel connection" "$RUN/tunnel.log"; do
+      i=$((i+1)); [ $i -lt 60 ] || { echo "tunnel did not connect: $RUN/tunnel.log"; exit 1; }; sleep 1; done
+    URL="https://${NCR_SITE_HOST:-ncrecon.com}"
+    PREV=$(cat "$RUN/tunnel.url" 2>/dev/null || true)
+  # a named tunnel with a public hostname (NCR_TUNNEL_NAME + NCR_API_HOST)
+  elif [ -n "${NCR_TUNNEL_NAME:-}" ] && [ -n "${NCR_API_HOST:-}" ]; then
+    if ! alive tunnel; then
+      : >"$RUN/tunnel.log"
+      nohup cloudflared tunnel --no-autoupdate run --url "http://127.0.0.1:$PORT" "$NCR_TUNNEL_NAME" \
+        </dev/null >"$RUN/tunnel.log" 2>&1 &
+      echo $! >"$RUN/tunnel.pid"
+    fi
+    URL="https://$NCR_API_HOST"
+    i=0; until curl -fs "$URL/health" >/dev/null; do
+      i=$((i+1)); [ $i -lt 60 ] || { echo "tunnel did not start: $RUN/tunnel.log"; exit 1; }; sleep 1; done
+    PREV=$(cat "$RUN/tunnel.url" 2>/dev/null || true)
+  else
+    if ! alive tunnel; then
+      : >"$RUN/tunnel.log"
+      nohup cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:$PORT" </dev/null >"$RUN/tunnel.log" 2>&1 &
+      echo $! >"$RUN/tunnel.pid"
+    fi
+    i=0; URL=""; until [ -n "$URL" ]; do
+      URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$RUN/tunnel.log" | head -1 || true)
+      i=$((i+1)); [ $i -lt 60 ] || { echo "tunnel did not start: $RUN/tunnel.log"; exit 1; }; sleep 1; done
+    PREV=""
   fi
-  i=0; URL=""; until [ -n "$URL" ]; do
-    URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$RUN/tunnel.log" | head -1 || true)
-    i=$((i+1)); [ $i -lt 60 ] || { echo "tunnel did not start: $RUN/tunnel.log"; exit 1; }; sleep 1; done
   echo "$URL" >"$RUN/tunnel.url"
+  if [ "$URL" = "$PREV" ] && [ -z "${NCR_FORCE_BUILD:-}" ]; then
+    echo "live: server :$PORT, tunnel $URL (address unchanged; the published site needs no redeploy)"
+    exit 0
+  fi
   "$PY" "$REPO/deploy/home/build_front.py" --api "$URL" --out "$LIVE/site" ${NCR_SKIP_BUILD:+--skip-build}
-  if [ -n "${NETLIFY_AUTH_TOKEN:-}" ]; then
+  if [ "${NCR_FRONT_TARGET:-cloudflare}" = "cloudflare" ]; then
+    "$0" publish
+  elif [ -n "${NETLIFY_AUTH_TOKEN:-}" ]; then
     (cd "$LIVE/site" && npx -y netlify-cli@23 deploy --prod --site "$SITE_ID" --dir dist --message "tunnel $URL")
   else
     echo "front end built in $LIVE/site; deploy it (README: 'Publishing the front end')"
   fi
   echo "live: server :$PORT, tunnel $URL"
+  ;;
+publish)
+  # the Cloudflare Worker at ncrecon.com (needs 'npx wrangler login' once)
+  load_env
+  [ -f "$LIVE/site/wrangler.jsonc" ] || { echo "build first: NCR_FORCE_BUILD=1 $0 start"; exit 1; }
+  (cd "$LIVE/site" && npx -y wrangler@4 deploy)
+  printf %s "$NCR_PROXY_SECRET" | (cd "$LIVE/site" && npx -y wrangler@4 secret put NCR_PROXY_SECRET >/dev/null)
+  echo "published ncrecon.com"
   ;;
 stop)
   for p in tunnel server; do
@@ -101,6 +145,6 @@ status)
   [ -f "$RUN/tunnel.url" ] && echo "tunnel: $(cat "$RUN/tunnel.url")"
   ;;
 *)
-  echo "usage: $0 setup|start|stop|status"; exit 2
+  echo "usage: $0 setup|start|publish|stop|status"; exit 2
   ;;
 esac

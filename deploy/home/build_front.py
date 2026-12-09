@@ -105,11 +105,41 @@ def write_netlify_toml(out: str, api: str, secret: str) -> None:
     os.chmod(path, 0o600)
 
 
+def write_wrangler(out: str, api: str) -> None:
+    """Cloudflare: <out>/wrangler.jsonc for the Worker (deploy/cloudflare/worker.js)
+    that serves dist at ncrecon.com and passes API paths to `api`. The proxy
+    secret is a Worker secret (wrangler secret put), never written here."""
+    import json
+
+    cfg = {
+        "name": os.environ.get("NCR_WORKER_NAME", "ncrecon"),
+        "main": os.path.join(ROOT, "deploy", "cloudflare", "worker.js"),
+        "compatibility_date": "2026-12-01",
+        "workers_dev": False,
+        "routes": [{"pattern": d, "custom_domain": True}
+                   for d in os.environ.get("NCR_SITE_DOMAINS", "ncrecon.com,www.ncrecon.com").split(",") if d],
+        # every request goes through the Worker: www redirect, API proxy, then assets
+        "assets": {"directory": "./dist", "binding": "ASSETS", "run_worker_first": True},
+        "vars": {"NCR_API_ORIGIN": api.rstrip("/")},
+        "observability": {"enabled": True},
+    }
+    # Workers VPC: the server is reached through the tunnel with no public address
+    vpc = os.environ.get("NCR_VPC_SERVICE_ID", "").strip()
+    if vpc:
+        port = os.environ.get("NCR_LIVE_PORT", "8100")
+        cfg["vpc_services"] = [{"binding": "API", "service_id": vpc}]
+        cfg["vars"] = {"NCR_VPC_ORIGIN": f"http://127.0.0.1:{port}"}
+    with open(os.path.join(out, "wrangler.jsonc"), "w") as fh:
+        json.dump(cfg, fh, indent=2)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--api", required=True, help="public tunnel URL of the server on this computer")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--skip-build", action="store_true", help="reuse <out>/dist; only rewrite netlify.toml")
+    ap.add_argument("--skip-build", action="store_true", help="reuse <out>/dist; only rewrite the host config")
+    ap.add_argument("--target", choices=("cloudflare", "netlify"), default=os.environ.get("NCR_FRONT_TARGET", "cloudflare"),
+                    help="cloudflare: wrangler.jsonc for the Worker; netlify: netlify.toml")
     a = ap.parse_args()
     secret = os.environ.get("NCR_PROXY_SECRET", "").strip()
     if not secret:
@@ -122,7 +152,13 @@ def main() -> None:
         build_app(dist, everything)
         add_home(dist)
         write_headers(dist)
-    write_netlify_toml(out, a.api, secret)
+    if a.target == "netlify":
+        write_netlify_toml(out, a.api, secret)
+    else:
+        write_wrangler(out, a.api)
+        nt = os.path.join(out, "netlify.toml")
+        if os.path.exists(nt):
+            os.remove(nt)
     leaks = [os.path.join(r, f) for r, _, fs in os.walk(dist) for f in fs if f.endswith(".geojson")
              and os.path.basename(r) == "data"]
     if leaks and not everything:
