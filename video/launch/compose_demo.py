@@ -35,7 +35,7 @@ SCENES = [
          sub="Weather alerts, river forecasts, FIMAN gauges, power outages, shelters, road closures, DOT cameras and fire detections."),
     dict(t=25.0, d=6.0, img="overview.png", a=(0.5, 0.5, 1.0), b=(0.6, 0.45, 1.18),
          k="Assess", title="Know your counts before the request goes out",
-         sub="About 806 homes expected at Major or Destroyed across 8 Helene areas, worst first."),
+         sub="About 806 buildings expected at Major or Destroyed across 8 Helene areas, worst first."),
     dict(t=31.0, d=7.0, kind="wipe", img="before_zoom.png", img2="after_zoom.png", a=(0.4, 0.5, 1.15), b=(0.4, 0.5, 1.3),
          k="Imagery", title="Before and after, building by building",
          sub="Swannanoa: state orthoimagery from 2023 and spring 2025, from NC OneMap, matched to every structure."),
@@ -148,7 +148,7 @@ for (const s of DATA.scenes) {
     L.innerHTML = `<div class="cred">
       <div class="row"><div class="num">850,000</div><div><div class="what">labeled buildings from 19 disasters trained the image model</div><div class="src">xBD dataset, via the xView2 baseline</div></div></div>
       <div class="row"><div class="num">16,933,535</div><div><div class="what">official FEMA and CAL FIRE damage records behind the history, flood curves and dollar figures</div><div class="src">OpenFEMA, CAL FIRE DINS</div></div></div>
-      <div class="row"><div class="num">24</div><div><div class="what">public and live data sources, from FEMA, NOAA, USGS, NASA, USACE and NC OneMap</div><div class="src">Every source and licence on the Sources page</div></div></div></div>`;
+      <div class="row"><div class="num">20</div><div><div class="what">public and live data feeds in use, from FEMA, NOAA, USGS, NASA, USACE and NC OneMap</div><div class="src">Every source and licence on the Sources page</div></div></div></div>`;
     o.rows = [...L.querySelectorAll(".row")];
   } else if (s.kind === "why") {
     L.innerHTML = `<div class="center" style="padding:0 180px"><div class="quote">“FEMA validates damage, it does not identify damage.”</div>

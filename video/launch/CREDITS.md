@@ -213,8 +213,8 @@ https://ncrecon.com/video/ (`site/video/`, the mp4 is git-ignored).
 
 Figures on screen: 850,000 labeled buildings from 19 disasters (xBD, the
 training set of the xView2 baseline model used as E1; MODEL_CARD.md);
-16,933,535 records (`run.py corpus-stats`); 24 sources (`/ops/health`);
-120,341 Buncombe buildings (baseline 37021); about 806 Major or Destroyed
+16,933,535 records (`run.py corpus-stats`); 20 data feeds in use (`/ops/health` rows less the damage model, three not set up and the legacy USGS probe);
+120,341 Buncombe buildings (baseline 37021); about 806 buildings Major or Destroyed
 across 8 Helene areas (sum of expected counts); 893 buildings, 88 s
 (`swannanoa.geojson` runtime_sec 88.3); 298 to review, about 144 displaced
 (Swannanoa Review and People tabs); Buncombe 11 disasters, 1,194 claims,
