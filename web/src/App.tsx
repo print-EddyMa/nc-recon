@@ -178,7 +178,7 @@ function Console() {
                 ) : offline?.offline ? (
                   <OfflineConditions lines={offline.unavailable_offline} />
                 ) : (
-                  <NCDashboard onOpenAssess={() => go("ops")} onOpenAbout={() => go("help")} />
+                  <NCDashboard />
                 )}
               </ErrorBoundary>
             )}

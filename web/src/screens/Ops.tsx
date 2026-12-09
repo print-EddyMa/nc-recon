@@ -164,12 +164,6 @@ const hazardsOf = (p: { provenance?: Record<string, unknown> }): string[] =>
  * queue, the legend count and the "needs review only" filter all use this. */
 const isOpen = (p: OpsProps, labels: Record<string, string>) => p.needs_review && !!p.damage_level && !labels[p.ncr_id];
 
-const ROLE_TITLE: Record<string, string> = {
-  TEST: "Held-out evaluation area: never used to tune",
-  TUNE: "Tuning area: thresholds may be fitted here",
-  OPS: "Operational area",
-};
-
 // --------------------------------------------------------------------------- //
 export default function Ops({
   areaId,
@@ -214,7 +208,9 @@ export default function Ops({
   const [eventPick, setEventPick] = useState<string | null>(null);
   const latestEvent = useMemo(() => {
     const evs = (areas ?? []).map((a) => a.event).filter(Boolean);
-    evs.sort((a, b) => (b.incident_begin ?? "").localeCompare(a.incident_begin ?? ""));
+    // NC Recon opens on North Carolina: NC events first, then the most recent
+    const nc = (e: (typeof evs)[number]) => (e.declarations ?? []).some((d) => d.endsWith("-NC"));
+    evs.sort((a, b) => Number(nc(b)) - Number(nc(a)) || (b.incident_begin ?? "").localeCompare(a.incident_begin ?? ""));
     return evs[0]?.id ?? null;
   }, [areas]);
   const fitEvent = eventPick ?? latestEvent;
@@ -531,6 +527,7 @@ export default function Ops({
           onOpenArea={onPickArea}
           selected={selected}
           reviewOnly={reviewOnly}
+          showReview={reviewOnly || tab === "review"}
           hidden={hidden}
           labels={labels}
           onSelect={select}
@@ -637,7 +634,7 @@ export default function Ops({
             }}
           />
         ) : !areaId ? (
-          <Overview areas={areas} err={areasErr} onOpen={onPickArea} onNew={() => setNewOpen(true)} />
+          <Overview areas={areas} err={areasErr} eventId={fitEvent} onNew={() => setNewOpen(true)} />
         ) : fc ? (
           <AreaInspector
             fc={fc}
@@ -883,7 +880,8 @@ function AreaList({
       m.get(k)!.rows.push(a);
     }
     for (const g of m.values()) g.rows.sort((a, b) => sevOf(b) - sevOf(a));
-    return [...m.values()];
+    const nc = (g: { decl: string[] }) => Number(g.decl.some((d) => d.endsWith("-NC")));
+    return [...m.values()].sort((a, b) => nc(b) - nc(a));
   }, [areas, q]);
   if (err && !areas)
     return (
@@ -954,7 +952,6 @@ function AreaList({
                   >
                     <div
                       className="truncate text-[13px] font-semibold text-ink"
-                      title={a.aoi.role !== "OPS" ? `${a.aoi.role}: ${ROLE_TITLE[a.aoi.role] ?? ""}` : undefined}
                     >
                       {areaTitle(a.id, a.aoi.name)}
                     </div>
@@ -963,7 +960,7 @@ function AreaList({
                       className="tnum mt-1 truncate text-right font-mono text-xs text-ink-faint"
                       title={`About ${Math.round(sevOf(a)).toLocaleString()} expected at Major or Destroyed (80% range ${lo}-${hi})`}
                     >
-                      {a.n_needs_review.toLocaleString()} to review
+                      ~{Math.round(sevOf(a)).toLocaleString()} Major+ · {a.n_needs_review.toLocaleString()} to review
                     </div>
                   </button>
                 </li>
@@ -983,15 +980,21 @@ function AreaList({
 function Overview({
   areas,
   err,
-  onOpen,
+  eventId,
   onNew,
 }: {
   areas: OpsAreaSummary[] | null;
   err: string | null;
-  onOpen: (id: string) => void;
+  /** the event the map is framed on: totals never mix events */
+  eventId: string | null;
   onNew: () => void;
 }) {
-  const rows = useMemo(() => [...(areas ?? [])].sort((a, b) => sevOf(b) - sevOf(a)), [areas]);
+  const rows = useMemo(
+    () => (areas ?? []).filter((a) => !eventId || (a.event?.id ?? "event") === eventId),
+    [areas, eventId],
+  );
+  const ev = rows[0]?.event;
+  const otherEvents = new Set((areas ?? []).map((a) => a.event?.id)).size - 1;
   const off = useOffline();
   const noNew = off?.offline ? offlineReason(off, /assess/i) : null;
   const total = useMemo(() => {
@@ -1005,14 +1008,16 @@ function Overview({
     }
     return { t, structures, review };
   }, [rows]);
-  const events = new Set(rows.map((a) => a.event?.id)).size;
   return (
     <div className="p-4 md:min-h-0 md:flex-1 md:overflow-y-auto">
-      <h1 className="title-display text-[24px]">Overview</h1>
+      <h1 className="title-display text-[24px]">{ev?.name ?? "Overview"}</h1>
       {rows.length > 0 ? (
         <p className="mt-1 text-[13px] text-ink-dim">
-          {rows.length} assessed area{rows.length > 1 ? "s" : ""} across {events} event{events > 1 ? "s" : ""}.
-          Open the worst one first.
+          {ev?.declarations?.length && !ev.declarations.every((d) => ev.name.includes(d))
+            ? `${ev.declarations.join(", ")} · `
+            : ""}
+          {rows.length} area{rows.length > 1 ? "s" : ""} assessed, worst first on the left
+          {otherEvents > 0 ? `. Click an event name there to switch.` : "."}
         </p>
       ) : (
         !err && (
@@ -1063,43 +1068,8 @@ function Overview({
             </div>
           </div>
 
-          <table className="tnum mt-5 w-full text-[13px]">
-            <caption className="label pb-2 text-left">Areas, worst first</caption>
-            <thead>
-              <tr className="text-xs text-ink-faint">
-                <th className="pb-1 text-left font-medium">Area</th>
-                <th className="pb-1 text-right font-medium" title="Expected at Major or Destroyed, with the 80% range">
-                  ≥ Major
-                </th>
-                <th className="pb-1 text-right font-medium">To review</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((a) => {
-                const [lo, hi] = sevRange(a);
-                return (
-                  <tr key={a.id} className="border-t border-line align-top">
-                    <td className="py-1.5 pr-2">
-                      <button className="text-left font-semibold text-ink hover:text-accent" onClick={() => onOpen(a.id)}>
-                        {areaTitle(a.id, a.aoi.name)}
-                      </button>
-                      <DamageStrip counts={a.expected_counts} height={4} className="mt-1 max-w-[180px]" />
-                    </td>
-                    <td className="py-1.5 text-right font-mono">
-                      <span className="font-semibold text-ink">~{Math.round(sevOf(a))}</span>
-                      <div className="text-xs text-ink-faint">
-                        {lo}–{hi}
-                      </div>
-                    </td>
-                    <td className="py-1.5 text-right font-mono text-ink">{a.n_needs_review.toLocaleString()}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
           <p className="mt-2 text-xs leading-relaxed text-ink-faint">
-            Expected counts from uncalibrated probabilities, for the ground assessed only: not a county or event
-            total. Ranges are per area and do not add.
+            Expected counts from uncalibrated probabilities, for the ground assessed only: not a county or event total.
           </p>
         </>
       )}
@@ -1185,7 +1155,6 @@ function AreaInspector({
               <span className="tnum font-mono" title={`assessed ${ago(p.generated_utc)}`}>
                 as of {fmtStamp(p.generated_utc)}
               </span>
-              {p.aoi.role !== "OPS" && <Tag title={ROLE_TITLE[p.aoi.role]}>{p.aoi.role}</Tag>}
               {hazardsOf(p).map((h) => (
                 <Tag key={h}>{HAZARD_LABEL[h] ?? h}</Tag>
               ))}
@@ -1295,7 +1264,7 @@ function AreaInspector({
       </header>
       <div className="px-4 pb-6 md:min-h-0 md:flex-1 md:overflow-y-auto" role="tabpanel">
         {tab === "overview" && (
-          <AreaOverview fc={fc} queue={queue} onReview={() => onTab("review")} onBrief={brief} onExport={exportGis} />
+          <AreaOverview fc={fc} queue={queue} onReview={() => onTab("review")} />
         )}
         {tab === "review" &&
           (sel ? (
@@ -1335,14 +1304,10 @@ function AreaOverview({
   fc,
   queue,
   onReview,
-  onBrief,
-  onExport,
 }: {
   fc: OpsCollection;
   queue: OpsProps[];
   onReview: () => void;
-  onBrief: () => void;
-  onExport: () => void;
 }) {
   const p = fc.properties;
   const reasons = p.pair_context.reasons ?? [];
@@ -1407,8 +1372,8 @@ function AreaOverview({
         </p>
       </details>
 
-      <div className="label mt-5">Next steps</div>
-      <ol className="mt-2 divide-y divide-line rounded border border-line">
+      <div className="label mt-5">Next step</div>
+      <ol className="mt-2 rounded border border-line">
         <NextStep
           n={1}
           done={queue.length === 0}
@@ -1417,8 +1382,6 @@ function AreaOverview({
           onClick={onReview}
           action="Review"
         />
-        <NextStep n={2} title="Send the situation brief" detail="One page for the EOC and partners" onClick={onBrief} action="Open" />
-        <NextStep n={3} title="Load it into GIS" detail="GeoPackage, File Geodatabase, KML, CSV with USNG" onClick={onExport} action="Export" />
       </ol>
 
       {(p.warnings.length > 0 || reasons.length > 0) && (
@@ -2135,7 +2098,6 @@ function LegendFilter({
     >
       <Swatch c={k} />
       <span className={`flex-1 text-left text-ink ${hidden.has(k) ? "line-through" : ""}`}>{label}</span>
-      <span className="tnum font-mono text-[11px] text-ink-faint">{counts.c[k].toLocaleString()}</span>
     </button>
   );
   return (
@@ -2200,6 +2162,7 @@ function OpsMap({
   onOpenArea,
   selected,
   reviewOnly,
+  showReview,
   hidden,
   labels,
   onSelect,
@@ -2233,6 +2196,8 @@ function OpsMap({
   onOpenArea: (id: string) => void;
   selected: string | null;
   reviewOnly: boolean;
+  /** draw the blue needs-review outline (Review tab or review-only filter); off, damage colour leads */
+  showReview: boolean;
   hidden: Set<LevelKey>;
   labels: Record<string, string>;
   onSelect: (id: string | null) => void;
@@ -2526,7 +2491,7 @@ function OpsMap({
           if (p.ncr_id === selected) return [...SELECT, 255];
           if (p.field_level) return [...FIELD, 255];
           if (labels[p.ncr_id]) return [...LABELED, 255];
-          if (p.needs_review && p.damage_level) return [...REVIEW, 255];
+          if (showReview && p.needs_review && p.damage_level) return [...REVIEW, 255];
           if (shown && p.damage_level) return [...hexRgb(FEMA_HEX[p.damage_level]), 255];
           return [110, 110, 110, 170];
         },
@@ -2535,15 +2500,15 @@ function OpsMap({
             ? 4
             : f.properties.field_level
               ? 2.5
-              : f.properties.needs_review
+              : showReview && f.properties.needs_review
                 ? 2
                 : shown
                   ? 1.5
                   : 0.8,
         updateTriggers: {
           getFillColor: [shown],
-          getLineColor: [selected, labels, shown, dark],
-          getLineWidth: [selected, shown],
+          getLineColor: [selected, labels, shown, dark, showReview],
+          getLineWidth: [selected, shown, showReview],
         },
         onClick: (info: PickingInfo) => {
           const f = info.object as OpsFeature | undefined;
@@ -2586,7 +2551,7 @@ function OpsMap({
     return out;
     // SELECT and LABELED follow `dark`
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, areas, selected, labels, onSelect, picking, preview, shown, dark, resp, view3d]);
+  }, [data, areas, selected, labels, onSelect, picking, preview, shown, dark, resp, view3d, showReview]);
 
   // deck.gl's overlay cannot follow MapLibre terrain (it throws reading the
   // terrain elevation every frame), and in 3D MapLibre draws the buildings

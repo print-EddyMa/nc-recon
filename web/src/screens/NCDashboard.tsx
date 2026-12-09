@@ -39,7 +39,6 @@ import {
   ncShelters,
   ncStreamflow,
   ncFires,
-  ncFemaHistory,
   ncEro,
   ncTfr,
   ncAircraft,
@@ -52,13 +51,7 @@ import {
   type NCResult,
   type NCPointFC,
   type NCGeomFC,
-  type NCHistory,
 } from "../lib/nc";
-
-interface Props {
-  onOpenAssess: () => void;
-  onOpenAbout: () => void;
-}
 
 type LayerId =
   | "climate"
@@ -213,7 +206,7 @@ const agoLabel = (ms: number) => {
   return `${h} h ${m % 60} min ago`;
 };
 
-export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
+export default function NCDashboard() {
   // start already framed on NC (shifted east to clear the left panel); the
   // fitBounds effect refines it once the container is measured
   const { containerRef, mapRef, ready, styleEpoch } = useMapLibre({
@@ -239,7 +232,6 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
   const [tfr, setTfr] = useState<NCResult<NCGeomFC> | null>(null);
   const [planes, setPlanes] = useState<AircraftFC | null>(null);
   const [planesAt, setPlanesAt] = useState<{ lon: number; lat: number; nm: number } | null>(null);
-  const [history, setHistory] = useState<NCHistory | null>(null);
   const [selected, setSelected] = useState<{
     title: string;
     detail?: string;
@@ -604,7 +596,9 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
     const frame = () => {
       map.resize();
       const w = map.getContainer().clientWidth || 1200;
-      const side = Math.min(340, w * 0.24);
+      // on a phone the panels fold away, so NC can use the full width
+      const phone = w < 768;
+      const side = phone ? 8 : Math.min(340, w * 0.24);
       map.fitBounds(
         [NC_BBOX[0], NC_BBOX[1], NC_BBOX[2], NC_BBOX[3]] as [
           number,
@@ -613,7 +607,7 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
           number,
         ],
         {
-          padding: { top: 48, bottom: 48, left: side, right: side },
+          padding: phone ? { top: 72, bottom: 96, left: side, right: side } : { top: 48, bottom: 48, left: side, right: side },
           duration: 0,
         },
       );
@@ -644,10 +638,6 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
     pull();
     const t = window.setInterval(pull, 5 * 60_000);
     return () => window.clearInterval(t);
-  }, []);
-  // OpenFEMA history, fetch once
-  useEffect(() => {
-    ncFemaHistory().then(setHistory);
   }, []);
   // CLOUDS + FIRMS re-fetch whenever their keys change
   useEffect(() => {
@@ -1205,56 +1195,10 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
             <span className="cap">{fire.headline ?? "…"}</span>
           </div>
           <p className="text-2xs leading-relaxed text-ink-faint">
-            {fire.data.features.length} VIIRS hotspot
-            {fire.data.features.length > 1 ? "s" : ""} in North Carolina in the
-            past 24 h (NASA FIRMS). Thermal anomalies, not all are wildfires.
+            NASA FIRMS heat detections; not all are wildfires.
           </p>
         </section>
       )}
-
-      <section className="px-3.5 py-3">
-        <div className="mb-2 flex items-baseline justify-between">
-          <h2 className="section-title">NC disaster history</h2>
-          <span className="cap">{history ? "OpenFEMA" : "…"}</span>
-        </div>
-        {history ? (
-          history.total > 0 ? (
-            <>
-              <StatTile label="Federal disaster declarations" value={`${history.total} since ${history.sinceYear}`} />
-              <details className="group mt-2 text-2xs text-ink-faint">
-                <summary className="cursor-pointer list-none hover:text-ink [&::-webkit-details-marker]:hidden">
-                  Recent declarations
-                </summary>
-                <p className="mt-1.5">
-                  {history.byType
-                    .slice(0, 4)
-                    .map((t) => `${t.count} ${t.type.toLowerCase()}`)
-                    .join(" · ")}
-                </p>
-              <ul className="mt-2 space-y-1">
-                {history.recent.map((d) => (
-                  <li key={d.disasterNumber} className="text-2xs text-ink-dim">
-                    <span className="tnum text-ink-faint">
-                      {d.declarationDate.slice(0, 4)}
-                    </span>{" "}
-                    {d.declarationTitle}
-                  </li>
-                ))}
-              </ul>
-              </details>
-              {history.stale && (
-                <p className="mt-1.5 text-2xs text-ink-faint">
-                  {history.source}
-                </p>
-              )}
-            </>
-          ) : (
-            <p className="text-2xs text-ink-faint">{history.source}</p>
-          )
-        ) : (
-          <div className="skel h-16" />
-        )}
-      </section>
 
       {storm && !storm.disabled && (
         <section className="px-3.5 py-3">
@@ -1341,24 +1285,7 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
 
       {/* left column: title, layers, legend */}
       <aside className="absolute left-3 top-3 z-20 flex max-h-[calc(100%-1.5rem)] w-[18rem] max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto sm:left-4 sm:top-4">
-        <section className="panel px-4 py-3.5">
-          <div className="flex items-baseline justify-between">
-            <h1 className="title-display whitespace-nowrap text-[17px] leading-tight text-ink">Conditions · North Carolina</h1>
-            <span className="flex items-center gap-1.5 text-2xs text-ink-faint">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${anyStale ? "bg-st-warn" : "bg-st-ok"}`}
-              />
-              {anyStale ? "cached" : "live"}
-            </span>
-          </div>
-          <button
-            onClick={onOpenAssess}
-            className="pressable mt-2.5 text-xs font-medium text-accent hover:underline"
-          >
-            Assess damage from imagery →
-          </button>
-        </section>
-
+        <h1 className="sr-only">Conditions, North Carolina</h1>
         <section className="panel px-4 py-3.5">
           <button
             onClick={() => setLayersOpen((v) => !v)}
@@ -1386,8 +1313,10 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
           <div className={layersOpen ? "mt-2.5" : "hidden"}>
             <LayerToggles rows={layerRows} />
 
-            <div className="mt-3 border-t border-line pt-2.5">
-              <p className="mb-2 text-2xs font-medium text-ink-dim">NASA satellite imagery</p>
+            <details className="mt-3 border-t border-line pt-2.5" open={gibsRows.some((r) => r.on)}>
+              <summary className="mb-2 cursor-pointer text-2xs font-medium text-ink-dim hover:text-ink">
+                NASA satellite imagery
+              </summary>
               <LayerToggles rows={gibsRows} />
               {gibsDated.map((l) => (
                 <GibsDateControl
@@ -1408,7 +1337,7 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
                   }
                 />
               ))}
-            </div>
+            </details>
 
             <details className="mt-2 text-2xs text-ink-faint">
               <summary className="cursor-pointer hover:text-ink">Optional data keys</summary>
@@ -1426,7 +1355,7 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
             </details>
 
             <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 border-t border-line pt-2.5">
-              {[-1, 0, 1, 2, 3].map((s) => (
+              {(on.gauge || on.fiman || on.flow || on.climate) && [-1, 0, 1, 2, 3].map((s) => (
                 <span
                   key={s}
                   className="flex items-center gap-1.5 text-2xs text-ink-faint"
@@ -1438,6 +1367,7 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
                   {NC_SEV_LABEL[s + 1]}
                 </span>
               ))}
+              {on.closure && (
               <span className="flex items-center gap-1.5 text-2xs text-ink-faint">
                 <span
                   className="h-2 w-2 rounded-full"
@@ -1445,6 +1375,8 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
                 />
                 road closure
               </span>
+              )}
+              {on.camera && (
               <span className="flex items-center gap-1.5 text-2xs text-ink-faint">
                 <span
                   className="h-2 w-2 rounded-full"
@@ -1454,6 +1386,8 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
                 />
                 camera
               </span>
+              )}
+              {on.shelter && (
               <span className="flex items-center gap-1.5 text-2xs text-ink-faint">
                 <span
                   className="h-2 w-2 rounded-full"
@@ -1461,6 +1395,7 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
                 />
                 open shelter
               </span>
+              )}
               {on.tfr && tfr && !tfr.disabled && (
                 <span className="flex items-center gap-1.5 text-2xs text-ink-faint">
                   <span className="h-2 w-2 rounded-sm" style={{ background: `rgb(${TFR_RGB.join(",")})` }} />
@@ -1481,12 +1416,6 @@ export default function NCDashboard({ onOpenAssess, onOpenAbout }: Props) {
               )}
             </div>
 
-            <button
-              onClick={onOpenAbout}
-              className="pressable mt-3 border-t border-line pt-2.5 text-2xs text-ink-faint hover:text-ink"
-            >
-              About NC Recon
-            </button>
           </div>
         </section>
       </aside>

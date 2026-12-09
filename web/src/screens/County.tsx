@@ -20,6 +20,7 @@ import {
   revokeKey,
   updateRecord,
   usd,
+  usdShort,
   voidRecord,
   type BaselineSummary,
   type CountyHistory,
@@ -49,7 +50,7 @@ const NC = [
 
 export default function County() {
   const [me, setMe] = useState<Me | null | "none">(null);
-  const [tab, setTab] = useState<Tab>("recovery");
+  const [tab, setTab] = useState<Tab>("baseline");
   useEffect(() => {
     if (!responderToken()) return setMe("none");
     loadMe().then(setMe, () => setMe("none"));
@@ -78,8 +79,8 @@ export default function County() {
           value={tab}
           onChange={setTab}
           items={[
-            { id: "recovery", label: "Recovery" },
             { id: "baseline", label: "Baseline" },
+            { id: "recovery", label: "Recovery" },
             { id: "team", label: "Team", hidden: me.role !== "admin" },
           ]}
         />
@@ -116,9 +117,8 @@ function Baseline({ me }: { me: Me }) {
   return (
     <div className="mt-4">
       <p className="max-w-[65ch] text-sm text-ink-dim">
-        A record of every building in the county from the USACE National Structure Inventory: use, stories, value
-        and flood zone. With it in place, inspectors can file reports on day one and every confirmed report carries
-        a dollar value.
+        Every building in the county from the USACE National Structure Inventory, so field reports carry a value
+        from day one.
       </p>
       {me.role === "admin" && (
         <form
@@ -164,7 +164,7 @@ function Baseline({ me }: { me: Me }) {
             </button>
             <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
               <Stat label="Buildings" value={n0(b.buildings)} />
-              <Stat label="Value" value={usd(b.value_usd)} />
+              <Stat label="Value" value={usdShort(b.value_usd)} />
               <Stat label="In a flood zone" value={n0(b.in_flood_zone)} />
               <Stat label="People at night" value={n0(b.night_population)} />
             </div>
@@ -230,7 +230,7 @@ function History() {
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <Stat label="Major disasters declared" value={n0(shown.declarations?.length ?? 0)} />
                 <Stat label="Flood claims" value={dash(shown.nfip?.claims)} />
-                <Stat label="Flood claims paid" value={shown.nfip?.paid_usd == null ? "None" : usd(shown.nfip.paid_usd)} />
+                <Stat label="Flood claims paid" value={shown.nfip?.paid_usd == null ? "None" : usdShort(shown.nfip.paid_usd)} />
               </div>
               {!!shown.inspections?.length && (
                 <Table

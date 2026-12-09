@@ -221,7 +221,6 @@ export default function Verify() {
     return () => window.removeEventListener("keydown", onKey);
   }, [judge]);
 
-  const roleOf = (a: OpsAreaSummary) => a.aoi?.role ?? "";
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -254,7 +253,7 @@ export default function Verify() {
               <select value={area} onChange={(e) => setArea(e.target.value)} className="field mt-1 w-56">
                 {areas.map((a) => (
                   <option key={a.aoi.id} value={a.aoi.id}>
-                    {(a.aoi as { name?: string }).name ?? a.aoi.id} ({roleOf(a) === "TEST" ? "held out" : roleOf(a).toLowerCase()})
+                    {(a.aoi as { name?: string }).name ?? a.aoi.id}
                   </option>
                 ))}
               </select>
@@ -275,10 +274,7 @@ export default function Verify() {
 
           {!worker ? (
             <div className="mt-8 max-w-xl">
-              <p className="title-display text-[22px] leading-tight text-ink">
-                Every answer here becomes ground truth for the next disaster.
-              </p>
-              <ol className="mt-5 grid gap-3 text-sm">
+              <ol className="grid gap-3 text-sm">
                 {[
                   ["Enter your name or initials above.", "It is stored with each answer so agreement can be measured."],
                   ["Look at the after image of one outlined building.", "Pick the FEMA level it shows, or say you can't tell."],
@@ -400,11 +396,6 @@ export default function Verify() {
               ))}
             </ul>
           </div>
-          <p className="text-xs leading-relaxed text-ink-dim">
-            Each building goes to three people who cannot see each other's answers or the model's call. Two agreeing
-            answers settle it; disagreements go to an analyst. Settled answers become labels only when someone
-            releases them, and they make the next assessment better calibrated.
-          </p>
         </aside>
       </div>
     </div>

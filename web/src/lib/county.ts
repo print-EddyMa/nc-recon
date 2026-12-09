@@ -374,3 +374,12 @@ export const revokeKey = (id: string) => post<TeamKey>(`/ops/keys/${encodeURICom
 
 export const usd = (n: number | null | undefined) =>
   n == null ? "-" : n.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+/** large totals read at a glance: $76.8B, $104.1M; exact under $10M */
+export const usdShort = (n: number | null | undefined) =>
+  n == null
+    ? "-"
+    : Math.abs(n) >= 1e9
+      ? `$${(n / 1e9).toFixed(1)}B`
+      : Math.abs(n) >= 1e7
+        ? `$${(n / 1e6).toFixed(1)}M`
+        : usd(n);

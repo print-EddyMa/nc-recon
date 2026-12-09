@@ -112,7 +112,7 @@ export default function Field() {
             { id: "reports", label: "Reports" },
           ]}
         />
-        {tab === "new" && canWrite ? <Capture onSent={() => setTab("reports")} /> : <Reports me={me} />}
+        {tab === "new" && canWrite ? <Capture /> : <Reports me={me} />}
       </div>
     </div>
   );
@@ -186,7 +186,7 @@ function useLocation() {
   return { fix, err, retry: () => setN((v) => v + 1) };
 }
 
-function Capture({ onSent }: { onSent: () => void }) {
+function Capture() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState<Blob | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -430,9 +430,6 @@ function Capture({ onSent }: { onSent: () => void }) {
           {!photo ? "Add a photo" : !fix ? "Waiting for a location" : "Choose a damage level"}
         </p>
       )}
-      <button className="mx-auto block text-xs text-ink-faint underline hover:text-ink" onClick={onSent}>
-        See reports
-      </button>
     </div>
   );
 }

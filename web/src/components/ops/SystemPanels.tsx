@@ -26,7 +26,8 @@ export function SourcesButton() {
   // offline the feeds cannot be checked: unknown, never a green "OK"
   const offline = !!useOffline()?.offline;
   const overall: Status =
-    !API_URL || err || offline ? "unknown" : down ? "bad" : stale ? "warn" : h ? "ok" : "unknown";
+    // an upstream outage is worth knowing, not an alarm on every screen: amber, no pulse
+    !API_URL || err || offline ? "unknown" : down || stale ? "warn" : h ? "ok" : "unknown";
   const word = !API_URL
     ? "No service"
     : offline
@@ -50,7 +51,7 @@ export function SourcesButton() {
           aria-controls={id}
           className="pressable inline-flex h-8 items-center gap-2 rounded border border-line bg-surface px-2 text-[13px] text-ink-dim hover:text-ink sm:px-2.5"
         >
-          <Dot status={overall} pulse={overall === "bad"} />
+          <Dot status={overall} />
           <span className="hidden md:inline">{word}</span>
         </button>
       )}
