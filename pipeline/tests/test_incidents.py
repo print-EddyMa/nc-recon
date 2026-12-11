@@ -1,7 +1,6 @@
 """Recent-event suggestions (ops/collect/incidents.py): offline, no network."""
 from __future__ import annotations
 
-import io
 import os
 import sys
 
@@ -33,28 +32,26 @@ def test_storm_reports_group_damage_by_county_and_skip_measurements(monkeypatch)
     assert ff["begin"] == "2026-12-07" and ff["lon"] == -81.32 and ff["remark"] == "Road washed out"
 
 
-def test_news_keeps_disaster_headlines_dedupes_and_reads_the_county(monkeypatch):
-    rss = """<rss><channel>
-<item><title>Crews survey storm damage in Cleveland County after tornado - WBTV</title><link>https://n/1</link>
-<pubDate>Fri, 11 Dec 2026 01:00:00 GMT</pubDate><source url="https://wbtv.com">WBTV</source></item>
-<item><title>Crews survey storm damage in Cleveland County after tornado - WSOC</title><link>https://n/2</link>
-<pubDate>Fri, 11 Dec 2026 02:00:00 GMT</pubDate><source url="https://wsoc.com">WSOC</source></item>
-<item><title>Panthers win at home - Observer</title><link>https://n/3</link>
-<pubDate>Fri, 11 Dec 2026 02:00:00 GMT</pubDate><source url="https://x">Observer</source></item>
-</channel></rss>"""
-
-    class R(io.BytesIO):
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-    monkeypatch.setattr(incidents.urllib.request, "urlopen", lambda *a, **k: R(rss.encode()))
+def test_news_merges_bing_and_google_keeps_images_and_reads_the_county(monkeypatch):
+    bing = [{"title": "Crews survey storm damage in Cleveland County after tornado", "date": "Fri, 11 Dec 2026 01:00:00 GMT",
+             "link": "https://www.bing.com/news/apiclick.aspx?url=https%3a%2f%2fwbtv.com%2fstory&c=1", "bsource": "WBTV",
+             "image": "http://www.bing.com/th?id=ONUT.abc&pid=News", "source": ""},
+            {"title": "Panthers win at home", "date": "Fri, 11 Dec 2026 02:00:00 GMT", "link": "https://x",
+             "bsource": "Observer", "image": "", "source": ""}]
+    google = [{"title": "Crews survey storm damage in Cleveland County after tornado - WSOC", "source": "WSOC",
+               "date": "Fri, 11 Dec 2026 02:00:00 GMT", "link": "https://news.google.com/x", "bsource": "", "image": ""},
+              {"title": "Flash flood warning for Burke County - WLOS", "source": "WLOS",
+               "date": "Thu, 10 Dec 2026 02:00:00 GMT", "link": "https://news.google.com/y", "bsource": "", "image": ""}]
+    monkeypatch.setattr(incidents, "_now", lambda: incidents.datetime(2026, 12, 11, 12, tzinfo=incidents.timezone.utc))
+    monkeypatch.setattr(incidents, "_rss", lambda url: bing if "bing.com" in url else google)
     out = incidents.news()
-    assert len(out) == 1          # the sports story has no hazard word; the repeat headline is dropped
-    assert out[0]["hazard"] == "tornado" and out[0]["county"] == "Cleveland" and out[0]["outlet"] == "WBTV"
-    assert out[0]["title"].endswith("after tornado") and out[0]["date"] == "2026-12-11"
+    assert [x["title"] for x in out] == ["Crews survey storm damage in Cleveland County after tornado",
+                                         "Flash flood warning for Burke County"]   # no sports, no repeat
+    first = out[0]
+    assert first["hazard"] == "tornado" and first["county"] == "Cleveland" and first["outlet"] == "WBTV"
+    assert first["image"] == "https://www.bing.com/th?id=ONUT.abc&pid=News"   # https, Bing's thumbnail only
+    assert first["url"] == "https://wbtv.com/story"                           # the publisher, not the redirect
+    assert out[1]["county"] == "Burke" and out[1]["image"] is None
 
 
 def test_route_serves_the_cache_and_names_failed_sources(monkeypatch):

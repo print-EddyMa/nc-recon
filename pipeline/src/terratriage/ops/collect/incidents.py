@@ -10,8 +10,9 @@ Four free sources, no keys:
 * **OpenFEMA declarations** (DR, EM, FM) for the state in the last two years.
 * **NOAA NGS emergency response imagery**: recent flights with tiles inside the
   state. A flight means after-event imagery exists, so an assessment can run.
-* **Google News** headlines (RSS search), shown as links to the publisher
-  only: title, outlet, date. A headline is a lead to check, never evidence.
+* **Bing News and Google News** headlines (RSS search): title, outlet, date,
+  a link to the publisher and, from Bing, a thumbnail. Never article text. A
+  headline is a lead to check, never evidence.
 
 Everything is cached (`TTL_S`), and one failing source never drops the rest:
 its error is reported in `sources`.
@@ -62,7 +63,7 @@ INCIDENT_HAZARDS = {
     "Coastal Storm": ["coastal_surge", "wind"], "Mud/Landslide": ["landslide"], "Winter Storm": ["winter"],
     "Severe Ice Storm": ["winter"], "Snowstorm": ["winter"],
 }
-NEWS_WORDS = [("tornado", "tornado"), ("landslide", "landslide"), ("mudslide", "landslide"),
+NEWS_WORDS = [("tornado", "tornado"), ("severe storm", "wind"), ("thunderstorm", "wind"), ("landslide", "landslide"), ("mudslide", "landslide"),
               ("wildfire", "wildfire"), ("brush fire", "wildfire"), ("hurricane", "wind"),
               ("tropical storm", "wind"), ("flash flood", "flash_flood"), ("flood", "riverine_flood"),
               ("coastal storm", "coastal_surge"), ("storm damage", "wind"), ("wind damage", "wind"),
@@ -183,36 +184,82 @@ _COUNTY_RE = re.compile(r"\b(" + "|".join(sorted((re.escape(c) for c in NC_COUNT
                         + r")\s+(?:County|Co\.)", re.I)
 
 
-def news(state_name: str = "North Carolina", days: int = 21, limit: int = 12) -> list[dict[str, Any]]:
-    q = (f'"{state_name}" (flooding OR flood OR tornado OR "storm damage" OR wildfire OR landslide OR hurricane '
-         f'OR "tropical storm") when:{days}d')
-    url = f"{NEWS_URL}?{urllib.parse.urlencode({'q': q, 'hl': 'en-US', 'gl': 'US', 'ceid': 'US:en'})}"
+BING_URL = "https://www.bing.com/news/search"
+
+
+def _rss(url: str) -> list[dict[str, str]]:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=20) as r:  # noqa: S310
         body = r.read().decode("utf-8", "replace")
-    seen, out = set(), []
+    items = []
     for it in re.findall(r"<item>(.*?)</item>", body, re.S):
-        def tag(t: str) -> str:
+        def tag(t: str, it: str = it) -> str:
             m = re.search(rf"<{t}[^>]*>(.*?)</{t}>", it, re.S)
             return html.unescape(m.group(1)).strip() if m else ""
-        title, link, src = tag("title"), tag("link"), tag("source")
-        if src and title.endswith(" - " + src):
-            title = title[: -len(src) - 3]
+        items.append({k: tag(t) for k, t in (("title", "title"), ("link", "link"), ("date", "pubDate"),
+                                               ("source", "source"), ("bsource", "News:Source"), ("image", "News:Image"))})
+    return items
+
+
+def _publisher_link(link: str) -> str:
+    """Bing wraps each story in a click redirect; link to the publisher itself."""
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(link).query)
+    u = (q.get("url") or [""])[0]
+    return u if u.startswith("https://") else link
+
+
+def news(state_name: str = "North Carolina", days: int = 21, limit: int = 16) -> list[dict[str, Any]]:
+    """Headlines from Bing News (with a thumbnail) and Google News, merged:
+    title, outlet, date, link and, where Bing has one, an image. Never article text."""
+    words = "(flooding OR flood OR tornado OR \"storm damage\" OR wildfire OR landslide OR hurricane OR \"tropical storm\")"
+    raw: list[dict[str, str]] = []
+    errs = []
+    # Bing matches loosely, so several narrow searches give more stories with a picture
+    for topic in ("storm damage", "flooding", "tornado", "wildfire"):
+        try:
+            q = urllib.parse.urlencode({"q": f"{state_name} {topic}", "format": "rss", "qft": 'interval="8"'})
+            for it in _rss(f"{BING_URL}?{q}"):
+                img = it["image"].replace("http://", "https://", 1)
+                raw.append({"title": it["title"], "url": _publisher_link(it["link"]), "date": it["date"],
+                            "outlet": it["bsource"], "image": img if img.startswith("https://www.bing.com/th?") else ""})
+        except Exception as e:  # noqa: BLE001
+            errs.append(f"bing {topic}: {e}")
+    try:
+        q = f'"{state_name}" {words} when:{days}d'
+        for it in _rss(f"{NEWS_URL}?{urllib.parse.urlencode({'q': q, 'hl': 'en-US', 'gl': 'US', 'ceid': 'US:en'})}"):
+            title, src = it["title"], it["source"]
+            if src and title.endswith(" - " + src):
+                title = title[: -len(src) - 3]
+            raw.append({"title": title, "url": it["link"], "date": it["date"], "outlet": src, "image": ""})
+    except Exception as e:  # noqa: BLE001
+        errs.append(f"google: {e}")
+    if not raw and errs:
+        raise RuntimeError("; ".join(errs))
+    seen, out = set(), []
+    cutoff = (_now() - timedelta(days=days)).strftime("%Y-%m-%d")
+    for it in raw:                     # Bing first, so the copy with an image wins
+        title = it["title"]
         key = re.sub(r"[^a-z0-9]+", " ", title.lower())[:60]
         low = title.lower()
         hz = next((h for w, h in NEWS_WORDS if w in low), None)
         if not hz or key in seen:
             continue
-        seen.add(key)
         try:
-            date = parsedate_to_datetime(tag("pubDate")).strftime("%Y-%m-%d")
+            date = parsedate_to_datetime(it["date"]).strftime("%Y-%m-%d")
         except Exception:  # noqa: BLE001
             date = ""
+        if date and date < cutoff:
+            continue
+        seen.add(key)
         m = _COUNTY_RE.search(title)
-        out.append({"kind": "news", "hazard": hz, "title": title, "outlet": src, "url": link, "date": date,
-                    "county": m.group(1).title() if m else None, "source": "Google News"})
-    out.sort(key=lambda x: x["date"], reverse=True)
-    return out[:limit]
+        out.append({"kind": "news", "hazard": hz, "title": title, "outlet": it["outlet"], "url": it["url"],
+                    "date": date, "image": it["image"] or None,
+                    "county": m.group(1).title() if m else None, "source": "Bing News" if it["image"] else "Google News"})
+    # stories with a picture first, then the rest, newest first within each
+    pics = [x for x in out if x["image"]]
+    keep = pics[:limit] + [x for x in out if not x["image"]][: max(0, limit - len(pics))]
+    keep.sort(key=lambda x: x["date"], reverse=True)
+    return keep
 
 
 # --------------------------------------------------------------------------- #

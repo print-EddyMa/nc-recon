@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -92,7 +93,10 @@ def main() -> None:
     logo = open(os.path.join(ROOT, "site", "logo.svg"), encoding="utf-8").read()
     html = TEMPLATE.replace("__FONT__", font).replace("__MONO__", mono).replace("__LOGO__", logo) \
         .replace("__DATA__", json.dumps({"scenes": SCENES, "imgs": imgs, "orbit": orbit_urls, "dur": DURATION, "xf": XF, "W": W, "H": H}))
-    out = os.path.join(BUILD, "composition_demo.html")
+    clean = "clean" in sys.argv[1:]          # no captions: loops for the home page
+    if clean:
+        html = html.replace("</style>", ".cap-text,.shade,.tag{display:none!important}</style>", 1)
+    out = os.path.join(BUILD, "composition_demo_clean.html" if clean else "composition_demo.html")
     with open(out, "w", encoding="utf-8") as fh:
         fh.write(html)
     print(out, f"{DURATION:.1f} s")

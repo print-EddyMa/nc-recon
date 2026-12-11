@@ -96,12 +96,35 @@ nav.main .wrap { height: 84px; display: flex; align-items: center; justify-conte
 .when { font: 500 12px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: rgba(245,243,238,.7) }
 .card h3 { margin-top: 14px; font-size: 30px; letter-spacing: -.02em; line-height: 1.08 }
 .card p { margin-top: 16px; font-size: 16px; line-height: 1.55; color: rgba(245,243,238,.88) }
-.big { margin-top: auto; padding-top: 36px; font: 600 42px/1 var(--display); letter-spacing: -.03em }
-.big small { display: block; margin-top: 10px; font: 400 14px/1.4 var(--sans); letter-spacing: 0; color: rgba(245,243,238,.72) }
+.clip { margin: auto 0 0; padding-top: 28px }
+.clip video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; background: rgba(0,0,0,.25); outline: 1px solid rgba(245,243,238,.16) }
 
-.band { background: var(--night); color: var(--ivory) }
-.band .wrap { display: flex; justify-content: space-between; align-items: center; gap: 28px; flex-wrap: wrap; padding-top: 88px; padding-bottom: 88px }
-.band .side { display: flex; align-items: center; gap: 26px; flex-wrap: wrap }
+/* happening now: NWS storm reports and news, from the app's own feed */
+.live { background: var(--night); color: var(--ivory); padding: 64px 0 40px; border-top: 1px solid var(--line-dark) }
+.live-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px 28px; flex-wrap: wrap }
+.live-title { display: flex; align-items: center; gap: 12px; font-size: clamp(26px, 3vw, 36px); letter-spacing: -.02em; font-stretch: 96% }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--signal); box-shadow: 0 0 0 0 rgba(255,90,31,.6); animation: pulse 2s infinite }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255,90,31,.55) } 70% { box-shadow: 0 0 0 10px rgba(255,90,31,0) } 100% { box-shadow: 0 0 0 0 rgba(255,90,31,0) } }
+.live-meta { font: 500 13px var(--mono); color: var(--muted) }
+.live-meta a { margin-left: 14px; color: #D6D2C6; border-bottom: 1px solid #5E5A50; white-space: nowrap }
+.live-meta a:hover { color: #fff; border-color: #fff }
+.reports { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px }
+.chip { display: inline-flex; align-items: center; gap: 9px; padding: 8px 14px; border: 1px solid var(--line-dark); font-size: 14px; color: #D2CEC2; white-space: nowrap }
+.chip i { width: 8px; height: 8px; border-radius: 50%; flex: none }
+.chip b { font-weight: 600; color: var(--ivory) }
+.chip span { font: 500 12px var(--mono); color: var(--muted) }
+.chip:hover { border-color: #77736A; color: var(--ivory) }
+.ticker { margin-top: 30px; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent) }
+.track { display: flex; gap: 18px; width: max-content; animation: drift var(--drift, 90s) linear infinite }
+.ticker:hover .track, .ticker:focus-within .track { animation-play-state: paused }
+@keyframes drift { from { transform: translateX(0) } to { transform: translateX(-50%) } }
+.story { flex: none; width: 300px; background: var(--night-2); border: 1px solid var(--line-dark); display: flex; flex-direction: column }
+.story:hover { border-color: #77736A }
+.story .img { aspect-ratio: 16 / 9; background: #23211C center / cover no-repeat; display: grid; place-items: end start; padding: 12px; font: 600 15px var(--display); letter-spacing: .04em; text-transform: uppercase; color: rgba(245,243,238,.85) }
+.story .txt { padding: 14px 16px 16px }
+.story .src { font: 500 11.5px var(--mono); letter-spacing: .04em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.story h3 { margin-top: 8px; font: 600 16px/1.3 var(--display); letter-spacing: -.005em; color: var(--ivory); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden }
+.live-note { margin-top: 22px; font: 500 12px var(--mono); color: #6F6B61 }
 
 footer { background: var(--night); color: var(--muted); font-size: 14px }
 footer .inner { display: flex; justify-content: space-between; align-items: center; gap: 20px 24px; flex-wrap: wrap; padding: 30px 0 18px; border-top: 1px solid var(--line-dark) }
@@ -136,10 +159,18 @@ footer .brand svg { width: 20px; height: 20px }
   .sec { padding: 88px 0 }
   .cards { margin-top: 44px }
   .card { padding: 28px 22px }
-  .band .wrap { padding-top: 64px; padding-bottom: 64px }
-  .band .btn { width: 100%; justify-content: center }
+  .live { padding: 48px 0 32px }
+  .live-meta a { margin-left: 0; display: inline-block; margin-top: 6px }
+  .story { width: 250px }
+  .chip { white-space: normal; flex-wrap: wrap; row-gap: 2px }
+  .reports .chip:nth-child(n+5) { display: none }
 }
-@media (prefers-reduced-motion: reduce) { .btn .ar { transition: none } }
+@media (prefers-reduced-motion: reduce) {
+  .btn .ar { transition: none }
+  .dot { animation: none }
+  .track { animation: none }
+  .ticker { overflow-x: auto; -webkit-mask-image: none; mask-image: none }
+}
 </style>
 </head>
 <body>
@@ -166,12 +197,11 @@ footer .brand svg { width: 20px; height: 20px }
   <div class="hero-body">
     <div class="wrap" style="width:100%">
       <h1>Damage assessment for North Carolina counties</h1>
-      <p class="sub">NC Recon turns satellite imagery and inspectors' phone photos into the damage packet FEMA asks for, so a county can document a disaster and ask for aid. Free and open source.</p>
+      <p class="sub">Building-by-building damage from imagery and phone photos, in the packet FEMA asks for. Free and open source.</p>
       <div class="cta">
         <a class="btn" href="/app/">Open the app <span class="ar" aria-hidden="true">↗</span></a>
         <a class="ghost" href="https://www.youtube.com/watch?v=NxaThnvTAm4">Watch the film <span aria-hidden="true">→</span></a>
       </div>
-      <p class="caption">Swannanoa, the day after Hurricane Helene. Photo: Civil Air Patrol.</p>
     </div>
   </div>
 
@@ -191,6 +221,18 @@ footer .brand svg { width: 20px; height: 20px }
 </header>
 
 <main>
+  <section class="live" id="live" aria-labelledby="live-h" hidden>
+    <div class="wrap live-head">
+      <h2 class="live-title" id="live-h"><span class="dot" aria-hidden="true"></span>Happening in North Carolina</h2>
+      <p class="live-meta"><span id="live-when"></span> <a href="/app/">Assess any of these in the app <span aria-hidden="true">→</span></a></p>
+    </div>
+    <div class="reports wrap" id="live-reports" aria-label="NWS storm damage reports"></div>
+    <div class="ticker" id="live-ticker" aria-label="News about storms and damage in North Carolina">
+      <div class="track" id="live-track"></div>
+    </div>
+    <p class="wrap live-note">Headlines link to each publisher. Storm reports: National Weather Service.</p>
+  </section>
+
   <section class="sec steps" aria-labelledby="steps-h">
     <div class="wrap">
       <h2 class="h2" id="steps-h">Before, during and after the storm.</h2>
@@ -198,31 +240,21 @@ footer .brand svg { width: 20px; height: 20px }
         <div class="card c1">
           <span class="when">Before</span>
           <h3>Every building on record</h3>
-          <p>A baseline of every structure in the county: what it is, what it is worth and whether it sits in a flood zone.</p>
-          <div class="big">120,341<small>buildings in Buncombe County</small></div>
+          <p>Use, value and flood zone for every structure.</p>
+          <figure class="clip"><video src="/assets/web/clips/before.mp4" poster="/assets/web/clips/before.jpg" muted loop playsinline autoplay preload="metadata" aria-label="The county building baseline in the app"></video></figure>
         </div>
         <div class="card c2">
           <span class="when">During</span>
-          <h3>Imagery, then a photo</h3>
-          <p>Satellite imagery rates each building on FEMA's damage levels. Inspectors confirm on their phones, even with no signal.</p>
-          <div class="big">5<small>FEMA damage levels</small></div>
+          <h3>Imagery, then a phone</h3>
+          <p>Every building rated on FEMA's damage levels, confirmed in the field.</p>
+          <figure class="clip"><video src="/assets/web/clips/during.mp4" poster="/assets/web/clips/during.jpg" muted loop playsinline autoplay preload="metadata" aria-label="Before and after imagery of Swannanoa in the app"></video></figure>
         </div>
         <div class="card c3">
           <span class="when">After</span>
           <h3>The packet, then the cleanup</h3>
-          <p>The FEMA damage packet in Excel and GIS, then debris loads and Public Assistance projects, tracked to the dollar.</p>
-          <div class="big">$0<small>free and open source</small></div>
+          <p>FEMA's damage packet, debris and reimbursement in one place.</p>
+          <figure class="clip"><video src="/assets/web/clips/after.mp4" poster="/assets/web/clips/after.jpg" muted loop playsinline autoplay preload="metadata" aria-label="The FEMA damage packet menu in the app"></video></figure>
         </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="band" aria-labelledby="band-h">
-    <div class="wrap">
-      <h2 class="h2" id="band-h">See it on Hurricane Helene.</h2>
-      <div class="side">
-        <a class="ghost" href="mailto:ma.eddy.work@gmail.com?subject=NC%20Recon%20pilot">Counties: ask for a free pilot</a>
-        <a class="btn" href="/app/">Open the app <span class="ar" aria-hidden="true">↗</span></a>
       </div>
     </div>
   </section>
@@ -242,8 +274,66 @@ footer .brand svg { width: 20px; height: 20px }
         <a href="mailto:ma.eddy.work@gmail.com">ma.eddy.work@gmail.com</a>
       </nav>
     </div>
-    <p class="legal">Decision support, not an official FEMA or state emergency management damage assessment. Verify on the ground. Apache-2.0.</p>
+    <p class="legal">Decision support, not an official FEMA or state emergency management damage assessment. Apache-2.0.</p>
   </div>
 </footer>
+<script>
+(function () {
+  var COLOR = { tornado: "#C2410C", flash_flood: "#2563EB", riverine_flood: "#1D4ED8", coastal_surge: "#0E7490",
+    wind: "#A16207", landslide: "#7C2D12", wildfire: "#DC2626", winter: "#64748B" };
+  var WORD = { tornado: "Tornado", flash_flood: "Flash flooding", riverine_flood: "Flooding", coastal_surge: "Coastal flooding",
+    wind: "Storm damage", landslide: "Landslide", wildfire: "Wildfire", winter: "Ice storm" };
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function day(d) { return d ? new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : ""; }
+  function ago(iso) { var s = (Date.now() - Date.parse(iso)) / 1000; return s < 90 ? "updated just now" : s < 3600 ? "updated " + Math.round(s / 60) + " min ago" : "updated " + Math.round(s / 3600) + " h ago"; }
+  function safe(u) { return /^https:\/\//.test(u || "") ? u : null; }
+  function story(n) {
+    var a = el("a", "story"); var href = safe(n.url); if (href) { a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; }
+    var img = el("div", "img");
+    var src = safe(n.image);
+    if (src) img.style.backgroundImage = "url(\"" + src + "&w=640&h=360&c=7&rs=1\")";
+    else { img.textContent = WORD[n.hazard] || "Storm"; img.style.background = COLOR[n.hazard] || "#33414F"; }
+    var t = el("div", "txt");
+    t.appendChild(el("div", "src", [n.outlet, day(n.date)].filter(Boolean).join(" · ")));
+    t.appendChild(el("h3", null, n.title));
+    a.appendChild(img); a.appendChild(t);
+    return a;
+  }
+  function fill(d) {
+    var sec = document.getElementById("live");
+    var reports = (d.reports || []).filter(function (r) { return Date.now() - Date.parse(r.date) < 21 * 864e5; }).slice(0, 6);
+    var news = (d.news || []).slice(0, 12);
+    if (!reports.length && !news.length) return;
+    var box = document.getElementById("live-reports");
+    box.textContent = "";
+    reports.forEach(function (r) {
+      var c = el("a", "chip"); c.href = "/app/";
+      var i = el("i"); i.style.background = COLOR[r.hazard] || "#8A867C"; c.appendChild(i);
+      c.appendChild(el("b", null, r.title));
+      c.appendChild(el("span", null, day(r.date) + " · " + r.count + " report" + (r.count > 1 ? "s" : "")));
+      box.appendChild(c);
+    });
+    var track = document.getElementById("live-track");
+    track.textContent = "";
+    var withImg = news.filter(function (n) { return n.image; }), rest = news.filter(function (n) { return !n.image; });
+    var list = withImg.concat(rest);
+    // two copies make the loop seamless; the copy is hidden from screen readers and the tab order
+    [0, 1].forEach(function (k) {
+      list.forEach(function (n) { var s = story(n); if (k) { s.setAttribute("aria-hidden", "true"); s.tabIndex = -1; } track.appendChild(s); });
+    });
+    track.style.setProperty("--drift", Math.max(40, list.length * 7) + "s");
+    if (d.generated_utc) document.getElementById("live-when").textContent = ago(d.generated_utc);
+    sec.hidden = false;
+  }
+  function pull(tries) {
+    fetch("/ops/suggestions?state=NC").then(function (r) { if (!r.ok) throw r; return r.json(); }).then(function (d) {
+      if (!d.generated_utc && tries < 6) { setTimeout(function () { pull(tries + 1); }, 8000); return; }
+      fill(d);
+    }).catch(function () { /* the server is off: the section stays hidden */ });
+  }
+  pull(0);
+  setInterval(function () { pull(6); }, 10 * 60 * 1000);
+})();
+</script>
 </body>
 </html>
