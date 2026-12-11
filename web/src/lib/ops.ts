@@ -560,6 +560,8 @@ export interface OpsEvent {
   pre_window: [string, string];
   post_window: [string, string];
   post_sources: string[];
+  /** hazard ids (config/hazards.yaml) */
+  hazards?: string[];
   aois: { id: string; role: string; county: string; center: [number, number] }[];
 }
 
@@ -650,6 +652,7 @@ export const createEvent = (body: {
   incident_begin: string;
   disaster_numbers: number[];
   eri_prefix?: string;
+  hazards?: string[];
 }) => postJSON<OpsEvent>("/ops/events", body);
 
 export const POST_SOURCE_LABEL: Record<string, string> = {

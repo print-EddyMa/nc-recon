@@ -68,6 +68,16 @@ import {
   type OpsProps,
 } from "../lib/ops";
 import { API_URL } from "../lib/catalog";
+import {
+  EVENT_TYPES,
+  HAZARD_DOT,
+  loadSuggestions,
+  prefillFrom,
+  type AssessPrefill,
+  type EventTypeId,
+  type Suggestion,
+  type Suggestions,
+} from "../lib/suggest";
 import { loadOffline, offlineReason, useOffline } from "../lib/offline";
 import SwipeCompare from "../components/map/SwipeCompare";
 import { heightOf, useBuildings3D } from "../components/map/useBuildings3D";
@@ -102,8 +112,6 @@ const hexRgb = (h: string): [number, number, number] => [
 ];
 /** the needs-review outline: blue, off the damage ramp, legible on imagery */
 const REVIEW: [number, number, number] = [37, 99, 235];
-/** the interface accent (bronze), for the extent a new assessment covers */
-const ACCENT: [number, number, number] = [142, 91, 39];
 const NC_CENTER: [number, number] = [-81.2, 35.5];
 
 /** Which of the assessment's own images sits under the structures. */
@@ -183,6 +191,8 @@ export default function Ops({
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [addresses, setAddresses] = useState<Record<string, string>>({});
   const [newOpen, setNewOpen] = useState(false);
+  // a suggestion's "Assess": what the new-assessment form starts from
+  const [prefill, setPrefill] = useState<{ p: AssessPrefill; n: number } | null>(null);
   // with an area open the area list folds to a thin strip (md and up); it
   // folds again whenever another area is opened
   const [railOpenFor, setRailOpenFor] = useState<string | null>(null);
@@ -627,6 +637,8 @@ export default function Ops({
       >
         {newOpen ? (
           <NewAssessment
+            key={prefill?.n ?? 0}
+            prefill={prefill?.p}
             pick={pick}
             picking={picking}
             onPickToggle={() => setPicking((v) => !v)}
@@ -635,6 +647,7 @@ export default function Ops({
             onClose={() => {
               setNewOpen(false);
               setPicking(false);
+              setPrefill(null);
             }}
           />
         ) : !areaId ? (
@@ -647,6 +660,14 @@ export default function Ops({
             onNew={() => setNewOpen(true)}
             jobs={jobs}
             onCancelJob={onCancelJob}
+            onAssess={(p) => {
+              setPrefill((cur) => ({ p, n: (cur?.n ?? 0) + 1 }));
+              if (p.lon != null && p.lat != null) {
+                setPick([p.lon, p.lat]);
+                setFocus((f) => ({ ll: [p.lon!, p.lat!], n: (f?.n ?? 0) + 1 }));
+              } else setPick(null);
+              setNewOpen(true);
+            }}
           />
         ) : fc ? (
           <AreaInspector
@@ -996,6 +1017,7 @@ function Overview({
   onNew,
   jobs,
   onCancelJob,
+  onAssess,
 }: {
   areas: OpsAreaSummary[] | null;
   err: string | null;
@@ -1006,6 +1028,7 @@ function Overview({
   onNew: () => void;
   jobs: Job[];
   onCancelJob: (job: Job) => void;
+  onAssess: (p: AssessPrefill) => void;
 }) {
   const rows = useMemo(
     () =>
@@ -1107,7 +1130,107 @@ function Overview({
           </ul>
         </>
       )}
+      <RecentEvents onAssess={onAssess} />
     </div>
+  );
+}
+
+/** What might need assessing now: NWS storm reports, FEMA declarations, NOAA
+ * imagery flights and news, from GET /ops/suggestions. Refreshes every 10 min. */
+function RecentEvents({ onAssess }: { onAssess: (p: AssessPrefill) => void }) {
+  const [d, setD] = useState<Suggestions | null>(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const pull = () =>
+      loadSuggestions()
+        .then((x) => {
+          if (!live) return;
+          setD(x);
+          setErr(false);
+          // the first fetch on a cold server is still running: ask again soon
+          if (!x.generated_utc) window.setTimeout(pull, 8000);
+        })
+        .catch(() => live && setErr(true));
+    pull();
+    const t = window.setInterval(pull, 10 * 60_000);
+    return () => {
+      live = false;
+      window.clearInterval(t);
+    };
+  }, []);
+  const rows = useMemo(() => {
+    if (!d) return [];
+    const day = (x: string) => Date.parse(x) || 0;
+    const now = Date.now();
+    const recent = (x: Suggestion, days: number) => now - day(x.declared ?? x.date) < days * 86400e3;
+    const picked = [
+      ...d.reports.filter((x) => recent(x, 21)).slice(0, 4),
+      ...d.declarations.filter((x) => recent(x, 120)).slice(0, 2),
+      ...d.imagery.filter((x) => recent(x, 120)).slice(0, 1),
+    ];
+    return picked.sort((a, b) => day(b.date) - day(a.date));
+  }, [d]);
+  const news = (d?.news ?? []).slice(0, 4);
+  const when = (x: string) =>
+    x ? new Date(`${x}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : "";
+  return (
+    <section className="mt-6" aria-label="Recent events">
+      <div className="flex items-baseline justify-between">
+        <h2 className="label">Recent events in North Carolina</h2>
+        {d?.generated_utc && <span className="text-xs text-ink-faint">updated {ago(d.generated_utc)}</span>}
+      </div>
+      {!d && !err && <div className="skel mt-2 h-24" />}
+      {err && !d && <p className="mt-2 text-xs text-ink-faint">Recent events are unavailable right now.</p>}
+      {d && !d.generated_utc && <p className="mt-2 text-xs text-ink-faint">Checking storm reports, declarations and news…</p>}
+      {d?.generated_utc && rows.length === 0 && (
+        <p className="mt-2 text-xs text-ink-faint">No damage reports, declarations or new imagery in the last three weeks.</p>
+      )}
+      <ul className="mt-1.5 divide-y divide-line">
+        {rows.map((x) => (
+          <li key={`${x.kind}-${x.title}-${x.date}`} className="flex items-start gap-2.5 py-2">
+            <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: HAZARD_DOT[x.hazard] ?? HAZARD_DOT.other }} aria-hidden />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[13px] font-semibold text-ink" title={x.remark || x.title}>
+                {x.title}
+              </div>
+              <div className="truncate text-xs text-ink-faint">
+                {when(x.date)} · {x.detail}
+              </div>
+            </div>
+            <Button size="sm" onClick={() => onAssess(prefillFrom(x, d?.imagery ?? []))}>
+              Assess
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {news.length > 0 && (
+        <>
+          <h3 className="label mt-4">In the news</h3>
+          <ul className="mt-1.5 space-y-2">
+            {news.map((x) => (
+              <li key={x.url} className="flex items-start gap-2.5">
+                <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: HAZARD_DOT[x.hazard] ?? HAZARD_DOT.other }} aria-hidden />
+                <div className="min-w-0 flex-1 text-[13px] leading-snug">
+                  <a href={x.url} target="_blank" rel="noreferrer noopener" className="text-ink hover:text-accent hover:underline">
+                    {x.title}
+                  </a>
+                  <div className="text-xs text-ink-faint">
+                    {x.outlet} · {when(x.date)}
+                  </div>
+                </div>
+                <button
+                  className="mt-0.5 shrink-0 text-xs font-medium text-accent hover:underline"
+                  onClick={() => onAssess(prefillFrom(x, d?.imagery ?? []))}
+                >
+                  Assess
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -2333,6 +2456,41 @@ function OpsMap({
     };
   }, [ready, mapRef, styleEpoch, areaId, shown]);
 
+  // Picking a new area: the dark basemap is empty at street zoom in the
+  // country, so show what is actually there (USGS National Map imagery,
+  // public domain) under the square while the new-assessment form is open.
+  const pickImagery = !areaId && !!preview;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !pickImagery) return;
+    const id = "pick-imagery";
+    try {
+      map.addSource(id, {
+        type: "raster",
+        tiles: ["https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}"],
+        tileSize: 256,
+        maxzoom: 16,
+        attribution: "Imagery: USGS The National Map",
+      });
+      const layers = map.getStyle().layers;
+      let lastDrawn = -1;
+      layers.forEach((l, i) => {
+        if (l.type !== "symbol") lastDrawn = i;
+      });
+      map.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0 } }, layers[lastDrawn + 1]?.id);
+    } catch {
+      /* style mid-swap: the styleEpoch bump re-runs this */
+    }
+    return () => {
+      try {
+        if (map.getLayer(id)) map.removeLayer(id);
+        if (map.getSource(id)) map.removeSource(id);
+      } catch {
+        /* map torn down */
+      }
+    };
+  }, [ready, mapRef, styleEpoch, pickImagery]);
+
   // Overview: one marker per assessed area. They are real buttons (keyboard
   // and screen-reader reachable), sized-in-place HTML rather than canvas marks.
   const located = useMemo(
@@ -2557,10 +2715,10 @@ function OpsMap({
           id: "ops-preview-extent",
           data: [preview],
           getPolygon: previewRing,
+          // an outline only: a tinted fill over imagery reads as a coloured box
           stroked: true,
-          filled: true,
-          getFillColor: [...ACCENT, 28],
-          getLineColor: [...ACCENT, 255],
+          filled: false,
+          getLineColor: [...SELECT, 235],
           lineWidthUnits: "pixels",
           getLineWidth: 2,
         }),
@@ -2572,7 +2730,7 @@ function OpsMap({
           radiusUnits: "pixels",
           stroked: true,
           filled: false,
-          getLineColor: [...ACCENT, 255],
+          getLineColor: [...SELECT, 255],
           lineWidthUnits: "pixels",
           getLineWidth: 2,
         }),
@@ -2837,6 +2995,7 @@ function NewAssessment({
   onPreview,
   onSubmitted,
   onClose,
+  prefill,
 }: {
   pick: [number, number] | null;
   picking: boolean;
@@ -2844,10 +3003,17 @@ function NewAssessment({
   onPreview: (p: Preview | null) => void;
   onSubmitted: (job: Job) => void;
   onClose: () => void;
+  /** filled in from a suggestion ("Assess" on a recent event) */
+  prefill?: AssessPrefill | null;
 }) {
   const [events, setEvents] = useState<OpsEvent[] | null>(null);
-  const [event, setEvent] = useState("");
-  const [name, setName] = useState("");
+  const [type, setType] = useState<EventTypeId | "">(prefill?.type ?? "");
+  const [event, setEvent] = useState(prefill ? NEW_EVENT : "");
+  const [evName, setEvName] = useState(prefill?.name ?? "");
+  const [evDate, setEvDate] = useState(prefill?.date ?? "");
+  const [evEri, setEvEri] = useState(prefill?.eri_prefix ?? "");
+  const [evDr] = useState<number | undefined>(prefill?.disaster_number);
+  const [name, setName] = useState(prefill?.place ?? "");
   const [lat, setLat] = useState("");
   const [lon, setLon] = useState("");
   const [half, setHalf] = useState(400);
@@ -2859,7 +3025,7 @@ function NewAssessment({
     loadEvents()
       .then((e) => {
         setEvents(e);
-        setEvent((cur) => pickId || cur || (e[0]?.id ?? ""));
+        setEvent((cur) => pickId || cur);
       })
       .catch(() => setEvents([]));
   }, []);
@@ -2884,10 +3050,52 @@ function NewAssessment({
   }, [coordsOk, lo, la, half, onPreview]);
   useEffect(() => () => onPreview(null), [onPreview]);
 
+  const typeDef = EVENT_TYPES.find((t) => t.id === type);
+  // events of the chosen kind (any shared hazard), newest first
+  const matching = useMemo(
+    () =>
+      (events ?? [])
+        .filter((e) => !typeDef || !e.hazards?.length || e.hazards.some((h) => (typeDef.hazards as readonly string[]).includes(h)))
+        .sort((a, b) => b.incident_begin.localeCompare(a.incident_begin)),
+    [events, typeDef],
+  );
+  const newOk = event !== NEW_EVENT || (evName.trim().length >= 3 && /^\d{4}-\d{2}-\d{2}$/.test(evDate));
+  const ensureEvent = async (): Promise<string> => {
+    if (event !== NEW_EVENT) return event;
+    if (evDr) {
+      const known = (events ?? []).find((e) => e.declarations.some((d) => d.startsWith(`DR-${evDr}-`) || d.startsWith(`EM-${evDr}-`)));
+      if (known) {
+        setEvent(known.id);
+        return known.id;
+      }
+      const r = await eventFromFema(evDr, true);
+      const id = r.event?.id ?? r.draft.event_id;
+      reloadEvents(id);
+      return id;
+    }
+    const slug = evName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 31);
+    const id = `${slug}-${evDate.slice(0, 7)}`.replace(/^-/, "");
+    const existing = (events ?? []).find((e) => e.id === id);
+    if (existing) {
+      setEvent(id);
+      return id;
+    }
+    const ev = await createEvent({
+      id,
+      name: evName.trim(),
+      incident_begin: evDate,
+      disaster_numbers: [],
+      eri_prefix: evEri.trim() || undefined,
+      hazards: typeDef ? [...typeDef.hazards] : [],
+    });
+    reloadEvents(ev.id);
+    return ev.id;
+  };
+
   const check = async () => {
     setCov("checking");
     try {
-      const c = await checkCoverageFull(event, lo, la);
+      const c = await checkCoverageFull(await ensureEvent(), lo, la);
       setCov(
         c.covered
           ? {
@@ -2896,7 +3104,12 @@ function NewAssessment({
               post: POST_SOURCE_LABEL[c.post_source ?? ""] ?? c.post_source,
               pre: c.pre_source ? (PRE_SOURCE_LABEL[c.pre_source] ?? c.pre_source) : undefined,
             }
-          : { ok: false, text: c.reason ?? "Not covered." },
+          : {
+              ok: false,
+              text: /post-event imagery/i.test(c.reason ?? "")
+                ? "No after-event imagery covers this spot yet. NOAA flies major storms; for smaller events, record damage with Field reports, and check again if imagery is flown."
+                : (c.reason ?? "Not covered."),
+            },
       );
     } catch (e) {
       const m = (e as Error).message;
@@ -2912,7 +3125,7 @@ function NewAssessment({
   const submit = async () => {
     setBusy(true);
     try {
-      onSubmitted(await submitAssessment({ event, name: name.trim(), lon: lo, lat: la, half_m: half }));
+      onSubmitted(await submitAssessment({ event: await ensureEvent(), name: name.trim(), lon: lo, lat: la, half_m: half }));
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -2921,7 +3134,8 @@ function NewAssessment({
   };
 
   const ev = events?.find((e) => e.id === event);
-  const steps = [!!event, coordsOk && name.trim().length >= 2, true, cov !== null && cov !== "checking" && cov.ok];
+  const eventOk = !!event && newOk;
+  const steps = [eventOk, coordsOk && name.trim().length >= 2, true, cov !== null && cov !== "checking" && cov.ok];
 
   return (
     <div className="flex flex-col md:min-h-0 md:flex-1">
@@ -2932,25 +3146,87 @@ function NewAssessment({
         </button>
       </header>
       <div className="space-y-5 p-4 md:min-h-0 md:flex-1 md:overflow-y-auto">
-        <Step n={1} title="Event" done={steps[0]}>
-          <select className="field" value={event} onChange={(e) => setEvent(e.target.value)} aria-label="Event">
-            {(events ?? []).map((e) => (
+        <Step n={1} title="What happened?" done={!!type}>
+          <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Kind of event">
+            {EVENT_TYPES.map((t) => (
+              <button
+                key={t.id}
+                role="radio"
+                aria-checked={type === t.id}
+                onClick={() => {
+                  setType(t.id);
+                  setCov(null);
+                  if (event !== NEW_EVENT) setEvent("");
+                }}
+                className={`pressable flex items-center gap-2 rounded border px-2 py-1.5 text-left text-[13px] ${
+                  type === t.id ? "border-accent bg-accent-soft text-ink" : "border-line-strong text-ink-dim hover:bg-surface-2"
+                }`}
+              >
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: HAZARD_DOT[t.hazards[0]] }} aria-hidden />
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </Step>
+
+        <Step n={2} title="Which event" done={eventOk}>
+          <select
+            className="field"
+            value={event}
+            onChange={(e) => {
+              setEvent(e.target.value);
+              setCov(null);
+            }}
+            aria-label="Event"
+            disabled={!type}
+          >
+            <option value="" disabled>
+              {type ? "Choose an event" : "Choose what happened first"}
+            </option>
+            {matching.map((e) => (
               <option key={e.id} value={e.id}>
-                {e.name.replace(/\s*\([^)]*DR-\d+[^)]*\)\s*$/, "")}
+                {e.name.replace(/\s*\([^)]*DR-\d+[^)]*\)\s*$/, "")} · {e.incident_begin.slice(0, 7)}
               </option>
             ))}
+            <option value={NEW_EVENT}>A new event…</option>
           </select>
           {ev && (
             <div className="mt-1.5 text-xs text-ink-faint">
-              <span className="font-mono text-ink-dim">{ev.declarations.join(", ") || "provisional"}</span> · incident
-              from <span className="font-mono">{ev.incident_begin}</span> · after-event imagery from{" "}
+              <span className="font-mono text-ink-dim">{ev.declarations.join(", ") || "provisional"}</span> · from{" "}
+              <span className="font-mono">{ev.incident_begin}</span> · after-event imagery from{" "}
               {ev.post_sources.map((s) => POST_SOURCE_LABEL[s]?.split(" (")[0] ?? s).join(", ")}
             </div>
           )}
-          <FromFema onCreated={(id) => reloadEvents(id)} />
+          {event === NEW_EVENT && (
+            <div className="mt-2 space-y-2 rounded border border-line bg-canvas p-2.5 text-xs">
+              <label className="block">
+                <span className="text-ink-dim">Name</span>
+                <input className="field mt-1" value={evName} onChange={(e) => setEvName(e.target.value)} placeholder="Flash flooding, Henderson County, May 2026" />
+              </label>
+              <label className="block">
+                <span className="text-ink-dim">Started</span>
+                <input className="field mt-1" type="date" value={evDate} onChange={(e) => setEvDate(e.target.value)} />
+              </label>
+              {evDr ? (
+                <p className="text-ink-dim">
+                  From FEMA declaration <span className="font-mono text-ink">{evDr}</span>: hazards and imagery are read from it.
+                </p>
+              ) : (
+                <label className="block">
+                  <span className="text-ink-dim">NOAA emergency imagery, if flown</span>
+                  <input className="field mt-1 font-mono" value={evEri} onChange={(e) => setEvEri(e.target.value)} placeholder="none" />
+                </label>
+              )}
+              <p className="text-ink-faint">
+                After-event imagery decides what can be read from above: NOAA flies major storms; smaller events may have none yet, and
+                field reports cover them instead.
+              </p>
+            </div>
+          )}
+          {event !== NEW_EVENT && <FromFema onCreated={(id) => reloadEvents(id)} />}
         </Step>
 
-        <Step n={2} title="Place" done={steps[1]}>
+        <Step n={3} title="Place" done={steps[1]}>
           <label className="block">
             <span className="text-xs text-ink-dim">Place name</span>
             <input
@@ -3005,7 +3281,7 @@ function NewAssessment({
           )}
         </Step>
 
-        <Step n={3} title="Size" done={steps[2] && coordsOk}>
+        <Step n={4} title="Size" done={steps[2] && coordsOk}>
           <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Area size">
             {SIZES.map((s) => (
               <button
@@ -3024,15 +3300,15 @@ function NewAssessment({
           </div>
         </Step>
 
-        <Step n={4} title="Check and run" done={steps[3]}>
+        <Step n={5} title="Check and run" done={steps[3]}>
           <div className="flex gap-2">
-            <Button onClick={check} disabled={!coordsOk || !event || cov === "checking"} busy={cov === "checking"}>
+            <Button onClick={check} disabled={!coordsOk || !eventOk || cov === "checking"} busy={cov === "checking"}>
               Check imagery
             </Button>
             <Button
               variant="primary"
               onClick={submit}
-              disabled={busy || !coordsOk || !event || name.trim().length < 2}
+              disabled={busy || !coordsOk || !eventOk || name.trim().length < 2}
               busy={busy}
             >
               Run assessment
@@ -3058,6 +3334,8 @@ function NewAssessment({
     </div>
   );
 }
+
+const NEW_EVENT = "__new__";
 
 function Step({ n, title, done, children }: { n: number; title: string; done: boolean; children: ReactNode }) {
   return (

@@ -69,3 +69,13 @@ the Collection-status panel on the Operations screen).
 
 * NAD83(2011) → ITRF2014 at Old Fort, epoch 2026.7: **1.163 m horizontal, 1.326 m vertical** (PROJ 9.5.1, 14-parameter time-dependent Helmert; not a ballpark transform). Test: `tests/test_geodesy.py`.
 * Maxar ARD is WGS 84 / UTM 17N; NC OneMap is NAD83(2011) / SPCS ftUS; ERI is EPSG:4326. The ~1 m realization gap between them is absorbed by per-building local alignment (±6 m search), and each building's measured shift is recorded (`measurements.local_shift_m`).
+
+## Recent-event suggestions and the new-assessment map (Dec 2026)
+
+| Source | Used for | Access | Terms |
+|---|---|---|---|
+| NWS Local Storm Reports via Iowa Environmental Mesonet (`mesonet.agron.iastate.edu/geojson/lsr.geojson`) | Assess > Recent events: damage reports (flooding, tornado, wind damage, debris flow, wildfire) grouped by county, with a point to assess. Gust, snow and rain measurements are left out | No key; server side, cached 20 min (`ops/collect/incidents.py`) | NWS reports are US Government work; IEM is a public archive (credit IEM) |
+| OpenFEMA DisasterDeclarationsSummaries v2 | Recent declarations (DR, EM, FM) for the state, 2 years | No key | OpenFEMA terms (public, attribution) |
+| NOAA NGS emergency response imagery bucket | Recent flights with tiles inside the state: after-event imagery exists | No key | US Government work |
+| Google News RSS search (`news.google.com/rss/search`) | "In the news": headline, outlet, date and a link to the publisher only. A lead to check, never evidence | No key; server side, cached 20 min | Headlines and links only, no article text is stored or shown; terms unstated, so treat as a convenience feed that may be dropped |
+| USGS The National Map, USGSImageryOnly tiles (`basemap.nationalmap.gov`) | Satellite imagery under the square while a new assessment is being placed | No key; browser tiles (CSP connect-src) | Public domain (credit USGS) |

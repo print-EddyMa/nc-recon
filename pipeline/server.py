@@ -97,6 +97,9 @@ _NAME_STRIP_RE = re.compile(r"[^\w \-.,]", re.UNICODE)
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     _recover_after_restart()
+    # recent-event suggestions take ~30 s cold; fetch them now (never offline or under test)
+    if not os.environ.get("NCR_OFFLINE") and not os.environ.get("PYTEST_CURRENT_TEST"):
+        __import__("terratriage.ops.suggestions_api", fromlist=["warm"]).warm()
     yield
 
 
@@ -128,6 +131,7 @@ app.include_router(owner_router)
 app.include_router(county_router)
 app.include_router(__import__("terratriage.ops.corpus_api", fromlist=["router"]).router)  # history-and-benchmark corpus
 app.include_router(__import__("terratriage.ops.alphaearth_api", fromlist=["router"]).router)  # AlphaEarth change layer
+app.include_router(__import__("terratriage.ops.suggestions_api", fromlist=["router"]).router)  # recent-event suggestions
 
 
 @app.middleware("http")
