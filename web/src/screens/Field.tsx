@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button, Empty, Icon, Spinner, Tabs, Tag } from "../components/ui/kit";
 import { API_URL } from "../lib/catalog";
 import { authHeaders, FEMA_HEX, type FemaClass } from "../lib/ops";
+import { PlaceSearch, type Place } from "../components/ui/PlaceSearch";
 import {
   discardPending,
   flushOutbox,
@@ -97,7 +98,7 @@ export default function Field() {
       <div className="mx-auto max-w-lg px-4 pb-10 pt-3">
         <div className="flex items-baseline justify-between">
           <h1 className="title-display text-[20px] text-ink">Field</h1>
-          {me.key_id && (
+          {me.keyed && (
             <span className="text-xs text-ink-faint">
               {me.name} · {me.role}
             </span>
@@ -114,7 +115,7 @@ export default function Field() {
             { id: "reports", label: "Reports" },
           ]}
         />
-        {tab === "new" && canWrite ? <Capture /> : <Reports me={me} />}
+        {tab === "new" && canWrite ? <Capture keyed={!!me.keyed} /> : <Reports me={me} />}
       </div>
     </div>
   );
@@ -188,12 +189,16 @@ function useLocation() {
   return { fix, err, retry: () => setN((v) => v + 1) };
 }
 
-function Capture() {
+function Capture({ keyed }: { keyed: boolean }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState<Blob | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [taken, setTaken] = useState<string | null>(null);
-  const { fix, err, retry } = useLocation();
+  const { fix: gps, err, retry } = useLocation();
+  // a phone that will not share its location, or a report made from a desk
+  const [place, setPlace] = useState<Place | null>(null);
+  const [finding, setFinding] = useState(false);
+  const fix: Fix | null = useMemo(() => (place ? { lon: place.lon, lat: place.lat, acc: 30 } : gps), [place, gps]);
   const [near, setNear] = useState<NearBuilding[] | null>(null);
   const [aiOn, setAiOn] = useState(false);
   const [pick, setPick] = useState<string>("auto");
@@ -249,6 +254,8 @@ function Capture() {
     setSugg(null);
     setNotes("");
     setPick("auto");
+    setPlace(null);
+    setFinding(false);
     if (fileRef.current) fileRef.current.value = "";
   };
 
@@ -328,7 +335,7 @@ function Capture() {
                 <Icon name="alert" className="text-st-warn" />
                 <span className="flex-1">{err}</span>
                 <Button size="sm" onClick={retry}>
-                  Retry
+                  Try again
                 </Button>
               </>
             ) : (
@@ -340,8 +347,14 @@ function Capture() {
         ) : (
           <>
             <p className="mt-1 text-xs text-ink-faint">
-              Location within about {Math.round(fix.acc)} m
-              {fix.acc > 40 && " (move into the open for a better fix)"}
+              {place ? (
+                <>At {place.label}</>
+              ) : (
+                <>
+                  Location within about {Math.round(fix.acc)} m
+                  {fix.acc > 40 && " (move into the open for a better fix)"}
+                </>
+              )}
             </p>
             <div className="mt-2 space-y-1.5" role="radiogroup" aria-label="Which building">
               <Choice on={pick === "auto"} onClick={() => setPick("auto")}>
@@ -369,6 +382,25 @@ function Capture() {
           </>
         )}
       </section>
+
+      {(err || finding || place) && !(!finding && place) ? (
+        <div className="-mt-2">
+          <PlaceSearch
+            label={err ? "Or type the building's address" : "Address of the building"}
+            placeholder="200 Main St, Marion NC"
+            onPick={(p) => {
+              setPlace(p);
+              setFinding(false);
+            }}
+          />
+        </div>
+      ) : (
+        fix && (
+          <button type="button" className="-mt-2 block py-1 text-[13px] font-medium text-accent hover:underline" onClick={() => setFinding(true)}>
+            Not here? Use an address
+          </button>
+        )
+      )}
 
       {/* 3. level */}
       <section>
@@ -429,7 +461,12 @@ function Capture() {
       </Button>
       {!ready && (
         <p className="-mt-3 text-center text-xs text-ink-faint">
-          {!photo ? "Add a photo" : !fix ? "Waiting for a location" : "Choose a damage level"}
+          {!photo ? "Take a photo to start" : !fix ? "Add the location or an address" : "Choose a damage level"}
+        </p>
+      )}
+      {!keyed && (
+        <p className="text-center text-xs text-ink-faint">
+          Sent without a key, this waits for the county to confirm it. Only the county sees the photo and notes. In danger? Call 911.
         </p>
       )}
     </div>
@@ -512,15 +549,15 @@ function Reports({ me }: { me: Me }) {
                 {usd(sum.loss_usd.low)}–{usd(sum.loss_usd.high)}
               </div>
             ) : (
-              <div className="mt-1 text-xs text-ink-faint">Needs the county baseline (County, Baseline)</div>
+              <div className="mt-1 text-xs text-ink-faint">{sum.buildings ? "Load this county's buildings under County first" : "None confirmed yet"}</div>
             )}
           </div>
           <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-faint">
             <span>
               {sum.buildings} {sum.buildings === 1 ? "building" : "buildings"} confirmed
-              {sum.unconfirmed > 0 && ` · ${sum.unconfirmed} resident reports to check`}
+              {sum.unconfirmed > 0 && ` · ${sum.unconfirmed} to check`}
             </span>
-            {me.role !== "viewer" && (
+            {me.role !== "viewer" && me.keyed && (
               <button
                 onClick={() => void downloadReferrals().catch((e: Error) => toast.error(e.message))}
                 title="Homes needing muck-out, tarps, trees or debris help, for NC VOAD partners. No names, notes or photos."
@@ -538,12 +575,15 @@ function Reports({ me }: { me: Me }) {
             key={s || "all"}
             onClick={() => setStatus(s)}
             aria-pressed={status === s}
-            className={`h-7 rounded-full border px-3 text-xs ${status === s ? "border-accent bg-accent-soft text-ink" : "border-line text-ink-dim"}`}
+            className={`h-9 rounded-full border px-3.5 text-[13px] md:h-7 md:px-3 md:text-xs ${status === s ? "border-accent bg-accent-soft text-ink" : "border-line text-ink-dim"}`}
           >
             {s ? { unconfirmed: "To check", confirmed: "Confirmed", unrated: "Can't tell" }[s] : "All"}
           </button>
         ))}
       </div>
+      {!me.keyed && !!rows?.length && (
+        <p className="mt-3 text-xs text-ink-faint">Photos, notes and confirming a report need a county key (the key at the top right).</p>
+      )}
       {err && <p className="mt-3 text-sm text-st-bad">{err}</p>}
       {rows === null && !err && <div className="skel mt-3 h-24" />}
       {rows?.length === 0 && (
@@ -551,7 +591,7 @@ function Reports({ me }: { me: Me }) {
       )}
       <ul className="mt-3 space-y-2">
         {rows?.map((r) => (
-          <ReportRow key={r.id} r={r} canReview={me.role !== "viewer"} onChanged={() => setN((v) => v + 1)} />
+          <ReportRow key={r.id} r={r} canReview={me.role !== "viewer" && !!me.keyed} onChanged={() => setN((v) => v + 1)} />
         ))}
       </ul>
     </div>
@@ -562,21 +602,22 @@ function ReportRow({ r, canReview, onChanged }: { r: FieldReport; canReview: boo
   const [src, setSrc] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
+    if (!canReview) return; // photos are private: only a key opens them
     let url: string | null = null;
     reportPhoto(r.id).then((u) => setSrc((url = u)), () => setSrc(null));
     return () => {
       if (url) URL.revokeObjectURL(url);
     };
-  }, [r.id]);
+  }, [r.id, canReview]);
   const when = new Date(r.taken_utc || r.received_utc);
   return (
     <li className="rounded border border-line p-2.5">
       <div className="flex gap-3">
         {src ? (
           <img src={src} alt="" className="h-16 w-16 shrink-0 rounded object-cover" />
-        ) : (
+        ) : canReview ? (
           <div className="h-16 w-16 shrink-0 rounded bg-surface-2" />
-        )}
+        ) : null}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-sm font-semibold text-ink">{LEVEL_LABEL[r.level]}</span>
@@ -590,7 +631,7 @@ function ReportRow({ r, canReview, onChanged }: { r: FieldReport; canReview: boo
             {r.link_m != null && ` · ${Math.round(r.link_m)} m`}
           </div>
           <div className="truncate text-xs text-ink-faint">
-            {r.reporter} · {when.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+            {r.reporter ? `${r.reporter} · ` : ""}{when.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
           </div>
           {r.notes && <p className="mt-1 text-xs text-ink-dim">{r.notes}</p>}
         </div>

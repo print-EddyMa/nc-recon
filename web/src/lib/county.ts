@@ -22,6 +22,8 @@ export interface Me {
   key_id: string | null;
   /** the server needs no key (NCR_OPEN_ACCESS) */
   open?: boolean;
+  /** a real key is in use (not an anonymous visitor on an open server) */
+  keyed?: boolean;
 }
 
 async function detail(r: Response, fallback: string): Promise<string> {

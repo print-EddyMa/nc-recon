@@ -480,7 +480,7 @@ export async function postLabel(body: {
   label: string;
   labeler: string;
   notes?: string;
-}): Promise<{ ok: boolean; aoi_role: string }> {
+}): Promise<{ ok: boolean; aoi_role: string; /** filed without a key: kept apart from ground truth */ suggestion?: boolean }> {
   const r = await fetch(`${API_URL}/ops/labels`, {
     method: "POST",
     headers: { "content-type": "application/json", ...authHeaders() },

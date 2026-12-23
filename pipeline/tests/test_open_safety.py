@@ -30,6 +30,8 @@ def test_public_report_waits_and_its_photo_and_notes_stay_private(opened, client
     assert "notes" not in seen and "reporter" not in seen and seen["lon"] == round(X0, 3)
     assert client.get(f"/ops/field/photo/{rid}.jpg").status_code == 401
     assert client.post(f"/ops/field/reports/{rid}/review", json={"level": "destroyed"}).status_code == 401
+    assert client.get("/ops/field/referrals.csv").status_code == 401      # lists single homes
+    assert client.get("/ops/field/referrals.csv", headers=ADMIN).status_code == 200
     # a key holder sees it all and can confirm it
     full = client.get("/ops/field/reports", headers=ADMIN).json()[0]
     assert full["notes"] == "family inside"
@@ -115,3 +117,13 @@ def test_geocode_is_cached_and_fails_politely(opened, client, monkeypatch):  # n
         raise RuntimeError("down")
     monkeypatch.setattr("terratriage.ops.collect.base.http_json", boom)
     assert client.get("/ops/geocode", params={"q": "Asheville"}).status_code == 502
+
+
+def test_the_building_index_is_read_once_and_warmed(opened, client):  # noqa: F811
+    import threading
+    field._index.update(key=None, cells={}, n=0)
+    field.warm()
+    for t in threading.enumerate():
+        if t.name == "field-warm":
+            t.join(20)
+    assert field._index["key"] is not None and field.nearby(X0, Y0)

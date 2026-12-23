@@ -38,7 +38,7 @@ export function SourcesButton() {
       : down
         ? `${down} source${down > 1 ? "s" : ""} down`
         : stale
-          ? `${stale} stale`
+          ? `${stale} feed${stale > 1 ? "s" : ""} delayed`
           : h
             ? "Sources OK"
             : "Checking…";

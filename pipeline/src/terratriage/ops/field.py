@@ -48,6 +48,7 @@ LINK_M = 40.0          # a report farther than this from any known building stay
 _ID = re.compile(r"^[0-9a-fA-F-]{8,64}$")
 _lock = threading.Lock()
 _index: dict[str, Any] = {"key": None, "cells": {}, "n": 0}
+_index_lock = threading.Lock()
 CELL = 0.005           # degrees, about 450 m north-south
 
 # share of value a level stands for (low, high); same table as response/money.py
@@ -138,6 +139,11 @@ def _sources() -> list[str]:
 
 
 def _build_index() -> dict[str, Any]:
+    with _index_lock:                       # one build at a time; the rest wait for it
+        return _build_index_locked()
+
+
+def _build_index_locked() -> dict[str, Any]:
     srcs = _sources()
     key = tuple((s, os.path.getmtime(s)) for s in srcs)
     if _index["key"] == key:
@@ -172,6 +178,21 @@ def _build_index() -> dict[str, Any]:
                      "occupancy": occ, "stories": stories, "value": (vs or 0) + (vc or 0)})
     _index.update(key=key, cells=cells, n=n)
     return _index
+
+
+def warm() -> None:
+    """Read every known building in the background (called when the server starts)."""
+    def run() -> None:
+        try:
+            _build_index()
+            from . import baseline
+            for f in os.listdir(baseline_dir()) if os.path.isdir(baseline_dir()) else []:
+                if f.endswith(".json"):
+                    baseline.summary(f[:-5])
+        except Exception as e:                          # a bad file must not stop the server
+            print(f"[field] index not warmed: {e!r}", flush=True)
+
+    threading.Thread(target=run, name="field-warm", daemon=True).start()
 
 
 def nearby(lon: float, lat: float, limit: int = 8, max_m: float = 120.0) -> list[dict[str, Any]]:

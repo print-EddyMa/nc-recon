@@ -24,7 +24,7 @@
 <link rel="preload" href="/assets/web/fonts/archivo-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin>
 <script>
 /* Links to the app from before it moved to /app/ (e.g. #/ops/swannanoa, owner record links) go straight there. */
-if (/^#\/(ops|field|county|verify|conditions|help|record|check|index)\b/.test(location.hash)) location.replace("/app/" + location.hash);
+if (/^#\/(ops|field|county|verify|conditions|help|record|check|index|sources)\b/.test(location.hash)) location.replace("/app/" + location.hash);
 </script>
 <style>
 @font-face { font-family: "Archivo"; src: url("/assets/web/fonts/archivo-latin-standard-normal.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
@@ -124,7 +124,7 @@ nav.main .wrap { height: 84px; display: flex; align-items: center; justify-conte
 .story .txt { padding: 14px 16px 16px }
 .story .src { font: 500 11.5px var(--mono); letter-spacing: .04em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .story h3 { margin-top: 8px; font: 600 16px/1.3 var(--display); letter-spacing: -.005em; color: var(--ivory); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden }
-.live-note { margin-top: 22px; font: 500 12px var(--mono); color: #6F6B61 }
+.live-note { margin-top: 22px; font: 500 12px var(--mono); color: #96928A }
 
 footer { background: var(--night); color: var(--muted); font-size: 14px }
 footer .inner { display: flex; justify-content: space-between; align-items: center; gap: 20px 24px; flex-wrap: wrap; padding: 30px 0 18px; border-top: 1px solid var(--line-dark) }
@@ -133,7 +133,7 @@ footer .brand svg { width: 20px; height: 20px }
 .foot-links { display: flex; flex-wrap: wrap; gap: 10px 26px }
 .foot-links a { white-space: nowrap }
 .foot-links a:hover { color: var(--ivory) }
-.legal { padding-bottom: 40px; font-size: 13px; color: #6F6B61; max-width: 60em }
+.legal { padding-bottom: 40px; font-size: 13px; color: #96928A; max-width: 60em }
 
 @media (max-width: 960px) {
   .wrap { padding: 0 24px }
@@ -187,6 +187,7 @@ footer .brand svg { width: 20px; height: 20px }
         NC RECON
       </a>
       <div class="nav-right">
+        <a class="hide-sm" href="/app/#/check">Check your street</a>
         <a class="hide-sm" href="https://www.youtube.com/watch?v=NxaThnvTAm4">Film</a>
         <a class="hide-sm" href="https://github.com/print-EddyMa/nc-recon">Code</a>
         <a class="btn btn-sm btn-line" href="/app/">Open the app</a>
@@ -224,7 +225,7 @@ footer .brand svg { width: 20px; height: 20px }
   <section class="live" id="live" aria-labelledby="live-h" hidden>
     <div class="wrap live-head">
       <h2 class="live-title" id="live-h"><span class="dot" aria-hidden="true"></span>Happening in North Carolina</h2>
-      <p class="live-meta"><span id="live-when"></span> <a href="/app/">Assess any of these in the app <span aria-hidden="true">→</span></a></p>
+      <p class="live-meta"><span id="live-when"></span> <a href="/app/">Pick one to assess it <span aria-hidden="true">→</span></a></p>
     </div>
     <div class="reports wrap" id="live-reports" aria-label="NWS storm damage reports"></div>
     <div class="ticker" id="live-ticker" aria-label="News about storms and damage in North Carolina">
@@ -269,6 +270,8 @@ footer .brand svg { width: 20px; height: 20px }
       </a>
       <nav class="foot-links" aria-label="Footer">
         <a href="/app/">App</a>
+        <a href="/app/#/check">Check your street</a>
+        <a href="/video/">County demo</a>
         <a href="https://www.youtube.com/watch?v=NxaThnvTAm4">Film</a>
         <a href="https://github.com/print-EddyMa/nc-recon">Code</a>
         <a href="mailto:ma.eddy.work@gmail.com">ma.eddy.work@gmail.com</a>
@@ -307,7 +310,9 @@ footer .brand svg { width: 20px; height: 20px }
     var box = document.getElementById("live-reports");
     box.textContent = "";
     reports.forEach(function (r) {
-      var c = el("a", "chip"); c.href = "/app/";
+      var c = el("a", "chip"); c.href = "/app/"; c.title = "Assess this";
+      // the app opens its form with this event filled in
+      c.addEventListener("click", function () { try { sessionStorage.setItem("ncr:assess", JSON.stringify(r)); } catch (e) { /* private window */ } });
       var i = el("i"); i.style.background = COLOR[r.hazard] || "#8A867C"; c.appendChild(i);
       c.appendChild(el("b", null, r.title));
       c.appendChild(el("span", null, day(r.date) + " · " + r.count + " report" + (r.count > 1 ? "s" : "")));

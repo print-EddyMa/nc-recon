@@ -4,7 +4,7 @@
  *   Team       one key per person (admin only) */
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Button, Empty, Spinner, Tabs, Tag } from "../components/ui/kit";
+import { Button, Empty, Icon, Spinner, Tabs, Tag } from "../components/ui/kit";
 import {
   addRecord,
   buildBaseline,
@@ -47,7 +47,19 @@ const NC = [
   "Union", "Vance", "Wake", "Warren", "Washington", "Watauga", "Wayne", "Wilkes", "Wilson", "Yadkin", "Yancey",
 ].map((name, i) => ({ fips: `37${String(2 * i + 1).padStart(3, "0")}`, name }));
 
-export default function County() {
+/** "helene-yancey-county" -> "Helene yancey county" */
+const incidentName = (id: string) => (id.charAt(0).toUpperCase() + id.slice(1)).replace(/[-_]+/g, " ");
+
+const COUNTY_KEY = "ncr:county";
+const savedCounty = () => {
+  try {
+    return localStorage.getItem(COUNTY_KEY) ?? "";
+  } catch {
+    return "";
+  }
+};
+
+export default function County({ startFips }: { startFips?: string }) {
   const [me, setMe] = useState<Me | null | "none">(null);
   const [tab, setTab] = useState<Tab>("baseline");
   useEffect(() => {
@@ -78,15 +90,15 @@ export default function County() {
           value={tab}
           onChange={setTab}
           items={[
-            { id: "baseline", label: "Baseline" },
-            { id: "recovery", label: "Recovery" },
+            { id: "baseline", label: "Buildings and history" },
+            { id: "recovery", label: "Debris and reimbursement" },
             // managing keys always needs a real admin key, even on an open server
-            { id: "team", label: "Team", hidden: me.role !== "admin" || !me.key_id },
+            { id: "team", label: "Team", hidden: me.role !== "admin" || !me.keyed },
           ]}
         />
-        {tab === "baseline" && <Baseline me={me} />}
+        {tab === "baseline" && <Baseline me={me} startFips={startFips} />}
         {tab === "recovery" && <Recovery me={me} />}
-        {tab === "team" && me.role === "admin" && me.key_id && <Team />}
+        {tab === "team" && me.role === "admin" && me.keyed && <Team />}
       </div>
     </div>
   );
@@ -107,96 +119,130 @@ const n0 = (n: number) => n.toLocaleString();
 // --------------------------------------------------------------------------- //
 // baseline
 // --------------------------------------------------------------------------- //
-function Baseline({ me }: { me: Me }) {
+function Baseline({ me, startFips }: { me: Me; startFips?: string }) {
   const [rows, setRows] = useState<BaselineSummary[] | null>(null);
-  const [fips, setFips] = useState("37199");
+  const known = (f: string) => NC.some((c) => c.fips === f);
+  const [fips, setFips] = useState(() => (startFips && known(startFips) ? startFips : known(savedCounty()) ? savedCounty() : ""));
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
   const load = () => loadBaselines().then(setRows, (e: Error) => toast.error(e.message));
   useEffect(() => void load(), []);
+  const choose = (f: string) => {
+    setFips(f);
+    try {
+      localStorage.setItem(COUNTY_KEY, f);
+    } catch {
+      /* private window */
+    }
+    // the address names the county, so it can be sent to someone
+    window.history.replaceState(null, "", f ? `#/county/${f}` : "#/county");
+  };
+  const name = NC.find((c) => c.fips === fips)?.name;
+  const b = rows?.find((r) => r.fips === fips);
+  const others = (rows ?? []).filter((r) => r.fips !== fips);
   return (
     <div className="mt-4">
-      <p className="max-w-[65ch] text-sm text-ink-dim">
-        Every building in the county from the USACE National Structure Inventory, so field reports carry a value
-        from day one.
-      </p>
-      {me.role === "admin" && (
-        <form
-          className="mt-3 flex flex-wrap items-end gap-2"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setBusy(true);
-            try {
-              const s = await buildBaseline(fips);
-              toast(`${s.county} County: ${n0(s.buildings)} buildings`);
-              await load();
-            } catch (err) {
-              toast.error((err as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <label className="text-xs font-medium text-ink-dim">
-            County
-            <select className="field mt-1 w-48" value={fips} onChange={(e) => setFips(e.target.value)}>
-              {NC.map((c) => (
-                <option key={c.fips} value={c.fips}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button type="submit" variant="primary" busy={busy}>
-            {busy ? "Building (a minute or two)" : "Build baseline"}
-          </Button>
-        </form>
-      )}
-      {rows === null && <div className="skel mt-4 h-20" />}
-      {rows?.length === 0 && <p className="mt-4 text-sm text-ink-dim">No county baseline yet.</p>}
-      <History />
-      <ul className="mt-4 space-y-2">
-        {rows?.map((b) => (
-          <li key={b.fips} className="rounded border border-line p-3">
-            <button className="flex w-full items-baseline justify-between text-left" onClick={() => setOpen(open === b.fips ? null : b.fips)}>
-              <span className="text-sm font-semibold text-ink">{b.county} County</span>
-              <span className="text-xs text-ink-faint">as of {b.generated_utc.slice(0, 10)}</span>
-            </button>
-            <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Stat label="Buildings" value={n0(b.buildings)} />
-              <Stat label="Value" value={usdShort(b.value_usd)} />
-              <Stat label="In a flood zone" value={n0(b.in_flood_zone)} />
-              <Stat label="People at night" value={n0(b.night_population)} />
+      <label className="block text-xs font-medium text-ink-dim">
+        Your county
+        <select className="field mt-1 w-full max-w-xs text-[15px]" value={fips} onChange={(e) => choose(e.target.value)}>
+          <option value="" disabled>
+            Choose a county
+          </option>
+          {NC.map((c) => (
+            <option key={c.fips} value={c.fips}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {fips && (
+        <section className="mt-4" aria-label={`${name} County`}>
+          <h2 className="title-display text-[22px] text-ink">{name} County</h2>
+          {rows === null && <div className="skel mt-3 h-20" />}
+          {b && (
+            <>
+              <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
+                <Stat label="Buildings" value={n0(b.buildings)} />
+                <Stat label="Value" value={usdShort(b.value_usd)} />
+                <Stat label="In a flood zone" value={n0(b.in_flood_zone)} />
+                <Stat label="People at night" value={n0(b.night_population)} />
+              </div>
+              <details className="mt-3 border-t border-line pt-2 text-[13px]">
+                <summary className="cursor-pointer py-1 text-ink-dim hover:text-ink">By type of building</summary>
+                <table className="tnum mt-1 w-full">
+                  <tbody>
+                    {b.by_use.map((u) => (
+                      <tr key={u.use} className="border-t border-line">
+                        <td className="py-1.5 capitalize text-ink">{u.use}</td>
+                        <td className="py-1.5 text-right font-mono">{n0(u.buildings)}</td>
+                        <td className="py-1.5 text-right font-mono text-ink-dim">{usdShort(u.value_usd)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="mt-2 text-xs text-ink-faint">
+                  USACE National Structure Inventory, loaded {b.generated_utc.slice(0, 10)}. Values are planning estimates, not appraisals.
+                </p>
+              </details>
+            </>
+          )}
+          {rows && !b && (
+            <div className="mt-3 rounded border border-line p-3 text-sm text-ink-dim">
+              <p>This county&apos;s buildings are not loaded yet. Loading them means every field report starts with a building and a value.</p>
+              {me.role === "admin" && (
+                <Button
+                  variant="primary"
+                  className="mt-3"
+                  busy={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const s = await buildBaseline(fips);
+                      toast.success(`${s.county} County: ${n0(s.buildings)} buildings loaded`);
+                      await load();
+                    } catch (err) {
+                      toast.error((err as Error).message);
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  {busy ? "Loading (a minute or two)" : `Load ${name} County's buildings`}
+                </Button>
+              )}
             </div>
-            {open === b.fips && (
-              <table className="tnum mt-3 w-full text-[13px]">
-                <tbody>
-                  {b.by_use.map((u) => (
-                    <tr key={u.use} className="border-t border-line">
-                      <td className="py-1 capitalize text-ink">{u.use}</td>
-                      <td className="py-1 text-right font-mono">{n0(u.buildings)}</td>
-                      <td className="py-1 text-right font-mono text-ink-dim">{usd(u.value_usd)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </li>
-        ))}
-      </ul>
+          )}
+          <History fips={fips} name={name ?? ""} />
+        </section>
+      )}
+
+      {others.length > 0 && (
+        <section className="mt-8">
+          <h2 className="label">{fips ? "Other counties loaded" : "Counties loaded"}</h2>
+          <ul className="mt-1 divide-y divide-line border-y border-line">
+            {others.map((r) => (
+              <li key={r.fips}>
+                <button className="flex min-h-11 w-full items-center gap-3 px-1 text-left hover:bg-surface-2" onClick={() => choose(r.fips)}>
+                  <span className="flex-1 text-sm font-semibold text-ink">{r.county}</span>
+                  <span className="tnum font-mono text-[13px] text-ink-dim">{n0(r.buildings)} buildings</span>
+                  <Icon name="chevron" className="h-3.5 w-3.5 text-ink-faint" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
 
 // Past disasters for one county from OpenFEMA: declarations, what FEMA's inspectors
-// found, and flood insurance claims. Collapsed until asked for.
-function History() {
-  const [open, setOpen] = useState(false);
-  const [fips, setFips] = useState("37021");
+// found, and flood insurance claims.
+function History({ fips, name }: { fips: string; name: string }) {
   const [h, setH] = useState<CountyHistory | null | "none">(null);
   useEffect(() => {
-    if (!open) return;
     let live = true;
+    setH(null);
     loadCountyHistory(fips).then(
       (d) => live && setH(d),
       () => live && setH("none"),
@@ -204,25 +250,13 @@ function History() {
     return () => {
       live = false;
     };
-  }, [open, fips]);
-  const name = NC.find((c) => c.fips === fips)?.name ?? fips;
+  }, [fips]);
   const dash = (v: number | null | undefined) => (v == null ? "<10" : n0(v));
   const shown = h && h !== "none" && h.fips === fips ? h : null;
   return (
-    <div className="mt-4 rounded border border-line p-3">
-      <button className="flex w-full items-baseline justify-between text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="text-sm font-semibold text-ink">History</span>
-        <span className="text-xs text-ink-faint">{open ? "Hide" : "Past disasters, FEMA inspections, flood claims"}</span>
-      </button>
-      {open && (
-        <div className="mt-3">
-          <select className="field w-48" value={fips} onChange={(e) => setFips(e.target.value)} aria-label="County">
-            {NC.map((c) => (
-              <option key={c.fips} value={c.fips}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+    <div className="mt-6">
+      <h3 className="label">Past disasters</h3>
+        <div>
           {h === "none" && <p className="mt-3 text-sm text-ink-dim">No history loaded on this server yet.</p>}
           {!shown && h !== "none" && <div className="skel mt-3 h-16" />}
           {shown && (
@@ -259,7 +293,6 @@ function History() {
             </div>
           )}
         </div>
-      )}
     </div>
   );
 }
@@ -300,7 +333,7 @@ function Recovery({ me }: { me: Me }) {
             {!incident && <option value="">Choose…</option>}
             {[...new Set([...(list ?? []), ...(incident ? [incident] : [])])].map((i) => (
               <option key={i} value={i}>
-                {i}
+                {incidentName(i)}
               </option>
             ))}
           </select>
@@ -310,15 +343,15 @@ function Recovery({ me }: { me: Me }) {
             className="flex items-end gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              const v = draft.trim().toLowerCase().replace(/\s+/g, "-");
-              if (!/^[a-z0-9][a-z0-9_-]{0,59}$/.test(v)) return toast.error("Use letters, digits and dashes, e.g. helene-yancey");
+              const v = draft.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+              if (!v) return toast.error("Type a name for the incident first");
               setIncident(v);
               setDraft("");
             }}
           >
             <label className="text-xs font-medium text-ink-dim">
-              New incident
-              <input className="field mt-1 w-44" placeholder="helene-yancey" value={draft} onChange={(e) => setDraft(e.target.value)} />
+              Or start a new one
+              <input className="field mt-1 w-56" placeholder="Helene, Yancey County" value={draft} onChange={(e) => setDraft(e.target.value)} />
             </label>
             <Button type="submit">Start</Button>
           </form>
@@ -330,7 +363,9 @@ function Recovery({ me }: { me: Me }) {
         )}
       </div>
 
-      {!incident && <p className="mt-4 text-sm text-ink-dim">Start an incident to track debris and reimbursement.</p>}
+      {!incident && <p className="mt-4 text-sm text-ink-dim">
+          Each incident keeps its debris loads and FEMA Public Assistance projects, and downloads as Excel.
+        </p>}
       {incident && !data && <div className="skel mt-4 h-24" />}
       {incident && data && (
         <>

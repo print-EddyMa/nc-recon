@@ -87,8 +87,7 @@ export default function Check() {
         <>
           <HeroTitle>Is my street OK?</HeroTitle>
           <p className="mt-5 max-w-[46ch] text-lg leading-relaxed text-ink-dim">
-            Type an address to see how the buildings around it look in imagery taken after the disaster. To protect
-            homes from looting, this never shows one home's damage.
+            Type an address to see how the buildings around it look in imagery taken after the disaster.
           </p>
           <form
             onSubmit={ask}
@@ -196,8 +195,8 @@ export default function Check() {
               before and after. Water inside a house does not show from above.
             </li>
             <li>
-              <b className="font-semibold text-ink">Banded on purpose.</b> "Some" or "many" describes the buildings
-              around a place, so nobody can use this to find an empty or damaged house.
+              <b className="font-semibold text-ink">About the street, not one house.</b> "Some" or "many" describes the
+              buildings around the address, never a single home.
             </li>
             <li>
               <b className="font-semibold text-ink">Preliminary.</b> People check the uncertain calls; the county's

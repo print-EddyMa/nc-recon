@@ -292,8 +292,9 @@ def field_summary(area: str | None = None, county: str | None = Query(default=No
 def field_referrals(request: Request, area: str | None = None,
                     county: str | None = Query(default=None, pattern=r"^\d{5}$"),
                     remote: int = Query(default=0, ge=0, le=1), authorization: str | None = Header(default=None)):
-    """Volunteer referral list for NC VOAD partners (see disseminate/referrals.py)."""
-    p = require(authorization, WORK)
+    """Volunteer referral list for NC VOAD partners (see disseminate/referrals.py).
+    It names single homes in need, so an open server still asks for a key."""
+    p = require(authorization, WORK, keyed=True)
     if remote and not area:
         raise HTTPException(400, "remote leads need an area")
     rows = referrals.build(area=area, county_fips=county, include_remote=bool(remote))

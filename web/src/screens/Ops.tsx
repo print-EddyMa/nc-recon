@@ -53,6 +53,7 @@ import {
   reassessArea,
   publicUrl,
   reviewPriority,
+  responderToken,
   setLabelerName,
   submitAssessment,
   type FemaClass,
@@ -81,6 +82,9 @@ import {
 import { loadOffline, offlineReason, useOffline } from "../lib/offline";
 import SwipeCompare from "../components/map/SwipeCompare";
 import { heightOf, useBuildings3D } from "../components/map/useBuildings3D";
+import { MapLoading } from "../components/map/MapLoading";
+import { GROUND_PAINT, GROUND_TILES } from "../lib/ground";
+import { PlaceSearch } from "../components/ui/PlaceSearch";
 import References from "../components/ops/References";
 import SitBrief from "../components/ops/SitBrief";
 import { ChecksPanel, VerdictChip } from "../components/ops/Checks";
@@ -172,11 +176,17 @@ const hazardsOf = (p: { provenance?: Record<string, unknown> }): string[] =>
 const isOpen = (p: OpsProps, labels: Record<string, string>) => p.needs_review && !!p.damage_level && !labels[p.ncr_id];
 
 // --------------------------------------------------------------------------- //
+const LABEL_WORD: Record<string, string> = { ...FEMA_LABEL, cannot_tell: "Can't tell" };
+const TAB_IDS: Tab[] = ["overview", "brief", "review", "respond", "people", "checks"];
+
 export default function Ops({
   areaId,
+  startTab,
   onPickArea,
 }: {
   areaId: string | null;
+  /** from the address (#/ops/<area>/<tab>), so a tab can be shared */
+  startTab?: string;
   onPickArea: (id: string | null) => void;
 }) {
   const [areas, setAreas] = useState<OpsAreaSummary[] | null>(null);
@@ -191,7 +201,7 @@ export default function Ops({
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [addresses, setAddresses] = useState<Record<string, string>>({});
   const [newOpen, setNewOpen] = useState(false);
-  // a suggestion's "Assess": what the new-assessment form starts from
+  // a suggestion's "Assess" (here or on the home page): what the form starts from
   const [prefill, setPrefill] = useState<{ p: AssessPrefill; n: number } | null>(null);
   // with an area open the area list folds to a thin strip (md and up); it
   // folds again whenever another area is opened
@@ -210,7 +220,12 @@ export default function Ops({
   const noNew = off?.offline ? offlineReason(off, /assess/i) : null;
   // hold B: the before-event image, for as long as the key is down
   const [peek, setPeek] = useState(false);
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>(TAB_IDS.includes(startTab as Tab) ? (startTab as Tab) : "overview");
+  useEffect(() => {
+    if (!areaId) return;
+    const want = tab === "overview" ? `#/ops/${areaId}` : `#/ops/${areaId}/${tab}`;
+    if (window.location.hash !== want && window.location.hash.startsWith(`#/ops/${areaId}`)) window.history.replaceState(null, "", want);
+  }, [areaId, tab]);
   // the Respond tab draws its own layers and can centre the map on a place
   const [resp, setResp] = useState<ResponseLayers | null>(null);
   const [focus, setFocus] = useState<{ ll: [number, number]; n: number } | null>(null);
@@ -241,6 +256,28 @@ export default function Ops({
     setNote("");
     if (id) setTab("review");
   }, []);
+
+  const startFrom = useCallback((p: AssessPrefill) => {
+    setPrefill((cur) => ({ p, n: (cur?.n ?? 0) + 1 }));
+    if (p.lon != null && p.lat != null) {
+      setPick([p.lon, p.lat]);
+      setFocus((f) => ({ ll: [p.lon!, p.lat!], n: (f?.n ?? 0) + 1 }));
+    } else setPick(null);
+    setNewOpen(true);
+  }, []);
+  // someone pressed a storm on the home page: open the form with it filled in
+  useEffect(() => {
+    if (areaId) return;
+    try {
+      const raw = sessionStorage.getItem("ncr:assess");
+      if (!raw) return;
+      sessionStorage.removeItem("ncr:assess");
+      const x = JSON.parse(raw) as Suggestion;
+      if (typeof x?.title === "string" && typeof x?.hazard === "string") startFrom(prefillFrom(x, []));
+    } catch {
+      /* private window, or something else wrote there */
+    }
+  }, [areaId, startFrom]);
 
   const refreshAreas = useCallback(() => {
     if (!API_URL) return;
@@ -350,6 +387,7 @@ export default function Ops({
     async (p: OpsProps, lab: string) => {
       if (!areaId) return;
       let who = labelerName();
+      if (!who && !responderToken()) who = "visitor";
       if (!who) {
         who = window.prompt("Your name or initials (recorded with each label)") ?? "";
         if (!who.trim()) return;
@@ -364,7 +402,11 @@ export default function Ops({
           notes: note.trim() || undefined,
         });
         setLabels((m) => ({ ...m, [p.ncr_id]: lab }));
-        toast.success(`Recorded "${lab.replace("_", " ")}" (${r.aoi_role} area)`);
+        toast.success(
+          r.suggestion
+            ? `Thank you. "${LABEL_WORD[lab] ?? lab}" is saved as a suggestion for the county's reviewers.`
+            : `Recorded: ${LABEL_WORD[lab] ?? lab}`,
+        );
         const next = queue.find((q) => q.ncr_id !== p.ncr_id);
         if (next) select(next.ncr_id);
         else setNote("");
@@ -532,7 +574,7 @@ export default function Ops({
       </aside>
 
       {/* ---------------------------- map ----------------------------- */}
-      <section className="relative min-h-[60vh] bg-canvas md:min-h-0" aria-label="Map">
+      <section className="relative h-[42svh] min-h-[260px] bg-canvas md:h-auto md:min-h-0" aria-label="Map">
         <OpsMap
           fc={fc}
           areaId={areaId}
@@ -564,7 +606,7 @@ export default function Ops({
           </div>
         )}
         {fc && (
-          <div className="absolute left-3 top-3 z-20">
+          <div className="absolute left-2 right-2 top-2 z-20 md:left-3 md:right-auto md:top-3">
             <ImageryBar
               mode={imagery}
               onMode={setImagery}
@@ -575,7 +617,11 @@ export default function Ops({
               terrain={terrain}
               onTerrain={setTerrain}
             />
-            {!view3d && <AlphaEarthToggle on={aefOn} onChange={setAefOn} data={aef} />}
+            {!view3d && (
+              <div className="max-md:hidden">
+                <AlphaEarthToggle on={aefOn} onChange={setAefOn} data={aef} />
+              </div>
+            )}
           </div>
         )}
         {fc && peek && (
@@ -660,14 +706,7 @@ export default function Ops({
             onNew={() => setNewOpen(true)}
             jobs={jobs}
             onCancelJob={onCancelJob}
-            onAssess={(p) => {
-              setPrefill((cur) => ({ p, n: (cur?.n ?? 0) + 1 }));
-              if (p.lon != null && p.lat != null) {
-                setPick([p.lon, p.lat]);
-                setFocus((f) => ({ ll: [p.lon!, p.lat!], n: (f?.n ?? 0) + 1 }));
-              } else setPick(null);
-              setNewOpen(true);
-            }}
+            onAssess={startFrom}
           />
         ) : fc ? (
           <AreaInspector
@@ -968,7 +1007,7 @@ function AreaList({
             aria-pressed={framed === g.id}
           >
             <span className={`truncate text-xs font-semibold ${framed === g.id ? "text-accent" : "text-ink-dim"}`}>
-              {g.name}
+              {plainEvent(g.name)}
             </span>
           </button>
           <ul>
@@ -987,7 +1026,7 @@ function AreaList({
                     <div className="flex items-center gap-2">
                       <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">{areaTitle(a.id, a.aoi.name)}</span>
                       <span
-                        className="tnum shrink-0 font-mono text-xs text-ink-faint"
+                        className="tnum shrink-0 font-mono text-xs text-ink-dim"
                         title={`About ${Math.round(sevOf(a)).toLocaleString()} expected at Major or Destroyed (80% range ${lo}-${hi})`}
                       >
                         ~{Math.round(sevOf(a)).toLocaleString()}
@@ -1056,6 +1095,7 @@ function Overview({
   }, [rows]);
   return (
     <div className="p-4 md:min-h-0 md:flex-1 md:overflow-y-auto">
+      {events.length > 1 && <h1 className="sr-only">Assessments: {plainEvent(ev?.name ?? "")}</h1>}
       <div className="flex items-start gap-3">
         {events.length > 1 ? (
           <select
@@ -1066,12 +1106,12 @@ function Overview({
           >
             {events.map(([id, name]) => (
               <option key={id} value={id}>
-                {name}
+                {plainEvent(name)}
               </option>
             ))}
           </select>
         ) : (
-          <h1 className="title-display min-w-0 flex-1 text-[20px] leading-tight">{ev?.name ?? "Assess"}</h1>
+          <h1 className="title-display min-w-0 flex-1 text-[20px] leading-tight">{plainEvent(ev?.name ?? "Assess")}</h1>
         )}
         <Button
           variant="primary"
@@ -1134,6 +1174,24 @@ function Overview({
     </div>
   );
 }
+
+/** The fusion step's review codes, in words. */
+function reviewWhy(code: string): string {
+  if (code.startsWith("LOW_CONFIDENCE")) return "the imagery is not clear enough to be sure";
+  if (code.startsWith("UNCALIBRATED_SEVERE_CALL")) return "every Major or Destroyed call is checked by a person";
+  if (code.startsWith("NONADJACENT")) return "the evidence points to two very different levels";
+  if (code.startsWith("PREDICTION_SET")) return "several levels are still possible";
+  if (code.startsWith("NOT_ASSESSED")) return "no building outline, so the imagery was not read";
+  if (code.startsWith("KEY_CHANNEL")) return "part of the usual evidence was missing";
+  return code.replace(/_/g, " ").toLowerCase();
+}
+
+/** "Hurricane / Tropical Storm Helene (NC)" -> "Hurricane Helene" */
+const plainEvent = (n: string) =>
+  n
+    .replace(/\s*\([^)]*\)\s*$/, "")
+    .replace(/^Hurricane \/ Tropical Storm /, "Hurricane ")
+    .replace(/^Wildfires and Straight-Line Winds$/, "Los Angeles wildfires, 2025");
 
 /** What might need assessing now: NWS storm reports, FEMA declarations, NOAA
  * imagery flights and news, from GET /ops/suggestions. Refreshes every 10 min. */
@@ -1220,7 +1278,7 @@ function RecentEvents({ onAssess }: { onAssess: (p: AssessPrefill) => void }) {
                   </div>
                 </div>
                 <button
-                  className="mt-0.5 shrink-0 text-xs font-medium text-accent hover:underline"
+                  className="-my-1.5 shrink-0 px-1.5 py-2.5 text-xs font-medium text-accent hover:underline"
                   onClick={() => onAssess(prefillFrom(x, d?.imagery ?? []))}
                 >
                   Assess
@@ -1276,6 +1334,7 @@ function AreaInspector({
 }) {
   const p = fc.properties;
   const [exporting, setExporting] = useState(false);
+  const [packing, setPacking] = useState(false);
   const [hasChecks, setHasChecks] = useState<boolean | null>(null);
   useEffect(() => {
     loadReferences(areaId)
@@ -1302,7 +1361,7 @@ function AreaInspector({
           <div className="min-w-0 flex-1">
             <h1 className="title-display truncate text-[24px]">{areaTitle(areaId, p.aoi.name)}</h1>
             <div className="truncate text-xs text-ink-dim" title={p.event.name}>
-              {p.event.name} · {p.event.declarations.join(", ") || "provisional event"}
+              {plainEvent(p.event.name)} · {p.event.declarations.join(", ") || "provisional event"}
               {p.aoi.county ? ` · ${p.aoi.county} County` : ""}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-faint">
@@ -1335,19 +1394,6 @@ function AreaInspector({
                   Download public summary
                   <div className="text-xs text-ink-faint">Counts only, no addresses: safe to share</div>
                 </a>
-                <button
-                  className="rounded px-2.5 py-1.5 text-left text-ink hover:bg-surface-2"
-                  onClick={() => {
-                    close();
-                    const t = toast.loading("Building the damage assessment packet…");
-                    downloadIda(areaId)
-                      .then(() => toast.success("Packet downloaded", { id: t }))
-                      .catch((e: Error) => toast.error(e.message, { id: t }));
-                  }}
-                >
-                  FEMA damage assessment packet
-                  <div className="text-xs text-ink-faint">Excel, GeoPackage and PDA narrative for the state. Has addresses</div>
-                </button>
                 {p.aoi.role === "OPS" && (
                   <button
                     className="rounded px-2.5 py-1.5 text-left text-ink hover:bg-surface-2 disabled:opacity-45"
@@ -1363,7 +1409,7 @@ function AreaInspector({
                     </div>
                   </button>
                 )}
-                {p.aoi.role === "OPS" && (
+                {p.aoi.role === "OPS" && !!responderToken() && (
                   <button
                     className="rounded px-2.5 py-1.5 text-left text-st-bad hover:bg-st-bad/10 disabled:opacity-45"
                     disabled={rerunning}
@@ -1386,8 +1432,25 @@ function AreaInspector({
             )}
           </Popover>
         </div>
-        <div className="mt-3 flex gap-2">
-          <Button variant="primary" size="sm" icon={<Icon name="file" className="h-3.5 w-3.5" />} onClick={brief}>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<Icon name="download" className="h-3.5 w-3.5" />}
+            busy={packing}
+            disabled={packing}
+            title="Excel, GeoPackage and the damage assessment narrative for the state. Has addresses"
+            onClick={() => {
+              setPacking(true);
+              downloadIda(areaId)
+                .then(() => toast.success("FEMA packet downloaded"))
+                .catch((e: Error) => toast.error(e.message))
+                .finally(() => setPacking(false));
+            }}
+          >
+            FEMA packet
+          </Button>
+          <Button size="sm" icon={<Icon name="file" className="h-3.5 w-3.5" />} onClick={brief}>
             Situation brief
           </Button>
           <Button
@@ -1810,7 +1873,8 @@ function ReviewList({
           severe and most occupied first
         </span>
       </div>
-      <div className="mt-2 flex flex-wrap gap-1.5 text-xs text-ink-faint">
+      <p className="mt-1 text-xs text-ink-faint">Open one, compare before and after, then choose its level.</p>
+      <div className="mt-2 hidden flex-wrap gap-1.5 text-xs text-ink-faint [@media(hover:hover)]:flex">
         <span className="inline-flex items-center gap-1">
           <Kbd>0</Kbd>–<Kbd>4</Kbd> level
         </span>
@@ -1825,14 +1889,20 @@ function ReviewList({
           hold <Kbd>B</Kbd> before image
         </span>
       </div>
-      <ul className="mt-2 divide-y divide-line border-y border-line">
+      <div className="mt-3 flex items-center gap-2.5 px-1 pb-1 text-xs text-ink-faint" aria-hidden>
+        <span className="w-[86px]">Our call</span>
+        <span className="flex-1">Grid</span>
+        <span title="Chance the building is Major or Destroyed">Severe</span>
+        <span className="w-14 text-right" title="People estimated to live or work there">People</span>
+      </div>
+      <ul className="divide-y divide-line border-y border-line">
         {queue.slice(0, limit).map((p, i) => (
           // index in the key: assessments made before multi-part buildings got
           // their own ids can hold the same ncr_id twice
           <li key={`${p.ncr_id}-${i}`}>
             <button
               onClick={() => onPick(p.ncr_id)}
-              className="flex w-full items-center gap-2.5 px-1 py-2 text-left hover:bg-surface-2"
+              className="flex w-full items-center gap-2.5 px-1 py-2.5 text-left hover:bg-surface-2 md:py-2"
             >
               <Swatch c={p.damage_level ?? "none"} />
               <span className="w-16 shrink-0 truncate text-[12px] text-ink">
@@ -1840,9 +1910,9 @@ function ReviewList({
               </span>
               <span className="tnum flex-1 truncate font-mono text-[12px] text-ink-dim">{p.usng_10m}</span>
               <span className="tnum font-mono text-xs text-ink-dim">
-                {(pSevere(p) * 100).toFixed(0)}% ≥Maj
+                {(pSevere(p) * 100).toFixed(0)}%<span className="sr-only"> chance of Major or Destroyed</span>
               </span>
-              <span className="tnum w-14 text-right font-mono text-xs text-ink-faint">{occupantsOf(p)} ppl</span>
+              <span className="tnum w-14 text-right font-mono text-xs text-ink-faint">{occupantsOf(p)}<span className="sr-only"> people</span></span>
             </button>
           </li>
         ))}
@@ -2005,7 +2075,7 @@ function StructureCard({
             <p className="mt-2 flex gap-2 rounded border border-review/40 bg-review/10 px-2.5 py-1.5 text-xs text-ink">
               <Icon name="eye" className="mt-px h-3.5 w-3.5 text-review" />
               <span>
-                <b>Why it needs a person:</b> {p.review_reasons.map((r) => r.replace(/_/g, " ").toLowerCase()).join("; ")}
+                <b>Why it needs a person:</b> {[...new Set(p.review_reasons.map(reviewWhy))].join("; ")}
               </span>
             </p>
           )}
@@ -2152,7 +2222,7 @@ function ImageryBar({
   const off = useOffline();
   const noTerrain = off?.offline ? "Terrain needs a network connection; buildings stay on flat ground offline." : null;
   return (
-    <div className="panel flex flex-wrap items-center gap-2 p-1.5 pr-2.5">
+    <div className="panel flex w-fit max-w-full flex-wrap items-center gap-x-2 gap-y-1.5 p-1.5 pr-2.5">
       <Segmented
         size="sm"
         label="Imagery under the structures"
@@ -2166,7 +2236,7 @@ function ImageryBar({
         ]}
       />
       {mode !== "off" && (
-        <span className="tnum font-mono text-xs text-ink-dim" title={rec?.source?.replace(/_/g, " ")}>
+        <span className="tnum font-mono text-xs text-ink-dim max-sm:hidden" title={rec?.source?.replace(/_/g, " ")}>
           {imageryDate(rec)}
         </span>
       )}
@@ -2175,7 +2245,7 @@ function ImageryBar({
           hold <Kbd>B</Kbd> to compare
         </span>
       )}
-      <span className="mx-0.5 h-5 w-px bg-line" aria-hidden />
+      <span className="mx-0.5 h-5 w-px bg-line max-sm:hidden" aria-hidden />
       <Segmented
         size="sm"
         label="Map view"
@@ -2360,7 +2430,7 @@ function OpsMap({
   preview: Preview | null;
   onPick: (ll: [number, number] | null) => void;
 }) {
-  const { containerRef, mapRef, ready, styleEpoch } = useMapLibre({
+  const { containerRef, mapRef, ready, styleEpoch, drawn, failed } = useMapLibre({
     center: NC_CENTER,
     zoom: 6.6,
     pitch: 0,
@@ -2456,28 +2526,38 @@ function OpsMap({
     };
   }, [ready, mapRef, styleEpoch, areaId, shown]);
 
-  // Picking a new area: the dark basemap is empty at street zoom in the
-  // country, so show what is actually there (USGS National Map imagery,
-  // public domain) under the square while the new-assessment form is open.
-  const pickImagery = !areaId && !!preview;
+  // The ground around the square (USGS National Map imagery, public domain):
+  // in full while a new area is being placed, dimmed around an assessed area,
+  // so neither sits in an empty black field. It is not from the event, and it
+  // is never asked for offline.
+  const offNow = useOffline();
+  const ground = offNow?.offline ? null : !areaId && preview ? "full" : areaId && shown ? "dim" : null;
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map || !pickImagery) return;
+    if (!ready || !map || !ground) return;
     const id = "pick-imagery";
     try {
       map.addSource(id, {
         type: "raster",
-        tiles: ["https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}"],
+        tiles: [GROUND_TILES],
         tileSize: 256,
         maxzoom: 16,
-        attribution: "Imagery: USGS The National Map",
+        attribution: "Surroundings: USGS The National Map (not from this event)",
       });
       const layers = map.getStyle().layers;
       let lastDrawn = -1;
       layers.forEach((l, i) => {
         if (l.type !== "symbol") lastDrawn = i;
       });
-      map.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0 } }, layers[lastDrawn + 1]?.id);
+      map.addLayer(
+        {
+          id,
+          type: "raster",
+          source: id,
+          paint: ground === "dim" ? GROUND_PAINT : { "raster-fade-duration": 0 },
+        },
+        map.getLayer("ops-imagery") ? "ops-imagery" : layers[lastDrawn + 1]?.id,
+      );
     } catch {
       /* style mid-swap: the styleEpoch bump re-runs this */
     }
@@ -2489,7 +2569,7 @@ function OpsMap({
         /* map torn down */
       }
     };
-  }, [ready, mapRef, styleEpoch, pickImagery]);
+  }, [ready, mapRef, styleEpoch, ground]);
 
   // Overview: one marker per assessed area. They are real buttons (keyboard
   // and screen-reader reachable), sized-in-place HTML rather than canvas marks.
@@ -2551,6 +2631,7 @@ function OpsMap({
     if (!pts.length) return;
     const first = fitted.current === null;
     fitted.current = fitEvent;
+    if (focus || preview) return; // a place is already being looked at: stay there
     const lons = pts.map((c) => c[0]);
     const lats = pts.map((c) => c[1]);
     map.fitBounds(
@@ -2560,7 +2641,7 @@ function OpsMap({
       ],
       { padding: { top: 70, bottom: 70, left: 70, right: 150 }, duration: first ? 0 : 600, maxZoom: 12 },
     );
-  }, [ready, mapRef, located, fitEvent]);
+  }, [ready, mapRef, located, fitEvent, focus, preview]);
 
   // a typed or picked centre that is off screen (or a dot at state zoom) is
   // brought into view, once per location
@@ -2785,8 +2866,9 @@ function OpsMap({
   return (
     <div className="absolute inset-0">
       <div ref={containerRef} className="h-full w-full" aria-label="Damage map" />
+      <MapLoading drawn={drawn} failed={failed} />
       {imagery === "swipe" && !view3d && ready && areaId && fc && mapRef.current && (
-        <SwipeCompare main={mapRef.current} areaId={areaId} beforeLabel={beforeLabel} afterLabel={afterLabel} />
+        <SwipeCompare main={mapRef.current} areaId={areaId} beforeLabel={beforeLabel} afterLabel={afterLabel} ground={ground === "dim"} />
       )}
       {hoverR && !hover && (
         <div
@@ -3107,7 +3189,7 @@ function NewAssessment({
           : {
               ok: false,
               text: /post-event imagery/i.test(c.reason ?? "")
-                ? "No after-event imagery covers this spot yet. NOAA flies major storms; for smaller events, record damage with Field reports, and check again if imagery is flown."
+                ? "No after-event imagery covers this spot yet. NOAA flies major storms; smaller events may never be flown."
                 : (c.reason ?? "Not covered."),
             },
       );
@@ -3185,7 +3267,7 @@ function NewAssessment({
             </option>
             {matching.map((e) => (
               <option key={e.id} value={e.id}>
-                {e.name.replace(/\s*\([^)]*DR-\d+[^)]*\)\s*$/, "")} · {e.incident_begin.slice(0, 7)}
+                {plainEvent(e.name)} · {e.incident_begin.slice(0, 7)}
               </option>
             ))}
             <option value={NEW_EVENT}>A new event…</option>
@@ -3227,8 +3309,24 @@ function NewAssessment({
         </Step>
 
         <Step n={3} title="Place" done={steps[1]}>
-          <label className="block">
-            <span className="text-xs text-ink-dim">Place name</span>
+          <PlaceSearch
+            onPick={(p) => {
+              setLon(p.lon.toFixed(5));
+              setLat(p.lat.toFixed(5));
+              setName(p.label.split(",")[0].slice(0, 60));
+              setCov(null);
+            }}
+          />
+          <Button
+            className="mt-2 w-full"
+            onClick={onPickToggle}
+            aria-pressed={picking}
+            icon={<Icon name="target" className="h-3.5 w-3.5" />}
+          >
+            {picking ? "Click the map… (cancel)" : coordsOk ? "Move it on the map" : "Or click the map"}
+          </Button>
+          <label className="mt-2 block">
+            <span className="text-xs text-ink-dim">Name this area</span>
             <input
               className="field mt-1"
               value={name}
@@ -3237,15 +3335,10 @@ function NewAssessment({
               onChange={(e) => setName(e.target.value)}
             />
           </label>
-          <Button
-            className="mt-2 w-full"
-            variant={coordsOk ? "secondary" : "primary"}
-            onClick={onPickToggle}
-            aria-pressed={picking}
-            icon={<Icon name="target" className="h-3.5 w-3.5" />}
-          >
-            {picking ? "Click the map… (cancel)" : coordsOk ? "Pick again on the map" : "Pick the centre on the map"}
-          </Button>
+          <details className="mt-2 text-xs text-ink-dim">
+            <summary className="cursor-pointer py-1 hover:text-ink">
+              {coordsOk ? <span className="tnum font-mono">{la.toFixed(4)}, {lo.toFixed(4)}</span> : "Type coordinates"}
+            </summary>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <label>
               <span className="text-xs text-ink-dim">Latitude</span>
@@ -3276,6 +3369,7 @@ function NewAssessment({
               />
             </label>
           </div>
+          </details>
           {!coordsOk && (lat || lon) && (
             <p className="mt-1.5 text-xs text-st-bad">The point must be in the United States (longitude is negative).</p>
           )}
@@ -3301,19 +3395,20 @@ function NewAssessment({
         </Step>
 
         <Step n={5} title="Check and run" done={steps[3]}>
-          <div className="flex gap-2">
-            <Button onClick={check} disabled={!coordsOk || !eventOk || cov === "checking"} busy={cov === "checking"}>
-              Check imagery
-            </Button>
-            <Button
-              variant="primary"
-              onClick={submit}
-              disabled={busy || !coordsOk || !eventOk || name.trim().length < 2}
-              busy={busy}
-            >
+          {cov && cov !== "checking" && cov.ok ? (
+            <Button variant="primary" className="w-full" onClick={submit} disabled={busy || !eventOk || name.trim().length < 2} busy={busy}>
               Run assessment
             </Button>
-          </div>
+          ) : (
+            <Button variant="primary" className="w-full" onClick={check} disabled={!coordsOk || !eventOk || cov === "checking"} busy={cov === "checking"}>
+              Check for imagery
+            </Button>
+          )}
+          {(!coordsOk || !eventOk) && (
+            <p className="mt-1.5 text-xs text-ink-faint">
+              {!type ? "Start with what happened." : !eventOk ? "Choose or name the event." : "Choose the place."}
+            </p>
+          )}
           {cov && cov !== "checking" && (
             <div
               className={`mt-2 rounded border p-2.5 text-xs leading-relaxed ${
@@ -3324,6 +3419,11 @@ function NewAssessment({
               <b className="text-ink">{cov.text}</b>
               {cov.pre && <div className="text-ink-dim">Before: {cov.pre}</div>}
               {cov.post && <div className="text-ink-dim">After: {cov.post}</div>}
+              {!cov.ok && (
+                <a className="mt-1 inline-block font-medium text-accent hover:underline" href="#/field">
+                  File a field report instead
+                </a>
+              )}
             </div>
           )}
           {name.trim().length < 2 && coordsOk && (
@@ -3395,7 +3495,7 @@ function FromFema({ onCreated }: { onCreated: (id: string) => void }) {
   };
   if (!open)
     return (
-      <button className="mt-2 text-xs font-medium text-accent hover:underline" onClick={() => setOpen(true)}>
+      <button className="mt-1 block py-1.5 text-left text-xs font-medium text-accent hover:underline" onClick={() => setOpen(true)}>
         Event not listed? Start it from its FEMA disaster number
       </button>
     );

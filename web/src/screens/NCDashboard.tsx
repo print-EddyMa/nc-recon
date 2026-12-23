@@ -22,6 +22,7 @@ import {
 } from "../lib/gibs";
 import type { Map as MLMap, RasterTileSource } from "maplibre-gl";
 import LayerToggles, { type LayerRow } from "../components/map/LayerToggles";
+import { MapLoading } from "../components/map/MapLoading";
 import RadarControl from "../components/map/RadarControl";
 import RankedList, { type RankedItem } from "../components/map/RankedList";
 import FeatureCallout from "../components/map/FeatureCallout";
@@ -209,7 +210,7 @@ const agoLabel = (ms: number) => {
 export default function NCDashboard() {
   // start already framed on NC (shifted east to clear the left panel); the
   // fitBounds effect refines it once the container is measured
-  const { containerRef, mapRef, ready, styleEpoch } = useMapLibre({
+  const { containerRef, mapRef, ready, styleEpoch, drawn, failed } = useMapLibre({
     center: [-78.7, 35.4],
     zoom: 6.7,
   });
@@ -1282,6 +1283,7 @@ export default function NCDashboard() {
         className="h-full w-full"
         aria-label="North Carolina risk dashboard"
       />
+      <MapLoading drawn={drawn} failed={failed} />
 
       {/* left column: title, layers, legend */}
       <aside className="absolute left-3 top-3 z-20 flex max-h-[calc(100%-1.5rem)] w-[18rem] max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto sm:left-4 sm:top-4">
@@ -1313,7 +1315,7 @@ export default function NCDashboard() {
           <div className={layersOpen ? "mt-2.5" : "hidden"}>
             <LayerToggles rows={layerRows} />
 
-            <details className="mt-3 border-t border-line pt-2.5" open={gibsRows.some((r) => r.on)}>
+            <details className="mt-3 border-t border-line pt-2.5" open={gibsRows.some((r) => r.checked)}>
               <summary className="mb-2 cursor-pointer text-2xs font-medium text-ink-dim hover:text-ink">
                 NASA satellite imagery
               </summary>

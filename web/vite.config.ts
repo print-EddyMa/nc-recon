@@ -67,6 +67,18 @@ export default defineConfig({
         main: `${here}index.html`,
         // the pitch demo (demo.html) has its own build: vite.demo.config.ts
       },
+      output: {
+        // the map engines in their own files, so Field, County and Help open
+        // on a phone without downloading them
+        codeSplitting: {
+          groups: [
+            // Vite's lazy-load helper is used by everything: it must not ride in 'deck'
+            { name: 'load', test: /preload-helper/, priority: 10 },
+            { name: 'deck', test: /node_modules\/(@deck\.gl|@luma\.gl|@loaders\.gl|@math\.gl|@probe\.gl|mjolnir\.js)/ },
+            { name: 'maplibre', test: /node_modules\/maplibre-gl/ },
+          ],
+        },
+      },
     },
   },
 })

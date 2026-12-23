@@ -5,6 +5,7 @@
  * instead of asking the reader to match two pictures. */
 import { useEffect, useRef, useState } from "react";
 import { Map as MLMap } from "maplibre-gl";
+import { GROUND_PAINT, GROUND_TILES } from "../../lib/ground";
 import { imageryTileUrl, isOpsUrl, opsRequestHeaders } from "../../lib/ops";
 
 export default function SwipeCompare({
@@ -12,12 +13,15 @@ export default function SwipeCompare({
   areaId,
   beforeLabel,
   afterLabel,
+  ground,
 }: {
   /** the main map (after image + structures underneath) */
   main: MLMap;
   areaId: string;
   beforeLabel: string;
   afterLabel: string;
+  /** show the ordinary map imagery around the square (never offline) */
+  ground: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const holder = useRef<HTMLDivElement>(null);
@@ -39,6 +43,7 @@ export default function SwipeCompare({
       style: {
         version: 8,
         sources: {
+          ...(ground ? { ground: { type: "raster" as const, tiles: [GROUND_TILES], tileSize: 256, maxzoom: 16 } } : {}),
           pre: {
             type: "raster",
             tiles: [imageryTileUrl(areaId, "pre")],
@@ -49,6 +54,7 @@ export default function SwipeCompare({
         },
         layers: [
           { id: "bg", type: "background", paint: { "background-color": "#1c2225" } },
+          ...(ground ? [{ id: "ground", type: "raster" as const, source: "ground", paint: GROUND_PAINT }] : []),
           { id: "pre", type: "raster", source: "pre", paint: { "raster-fade-duration": 0 } },
         ],
       },
@@ -63,7 +69,7 @@ export default function SwipeCompare({
       ro.disconnect();
       m.remove();
     };
-  }, [main, areaId]);
+  }, [main, areaId, ground]);
 
   useEffect(() => {
     const move = (e: PointerEvent) => {
