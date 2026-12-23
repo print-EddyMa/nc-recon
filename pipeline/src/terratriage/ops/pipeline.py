@@ -665,6 +665,16 @@ def add_m1(chs: list, pred: dict | None, mode: str, reason: str) -> None:
     chs.append(m)
 
 
+def _trained_photos(pre_path: str, cfg: dict) -> bool:
+    """True when both photos come from sources the flood model was trained on."""
+    try:
+        with open(os.path.join(os.path.dirname(pre_path), "imagery.json"), encoding="utf-8") as fh:
+            src = json.load(fh)
+        return all(src[k]["source"] in cfg["photos"][k] for k in ("pre", "post"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def m2_for_area(applicable: set[str], state: str | None, pre_path: str, post_path: str,
                 footprints_raster_crs: list, warnings: list[str]) -> tuple[list | None, str]:
     """Score every building with the flood and landslide model. Like M1, missing
@@ -674,6 +684,8 @@ def m2_for_area(applicable: set[str], state: str | None, pre_path: str, post_pat
         return None, "NOT_APPLICABLE_FOR_HAZARD"
     if str(cfg.get("mode", "off")).lower() != "replace":
         return None, "M2_OFF"
+    if not _trained_photos(pre_path, cfg):
+        return None, "M2_OTHER_IMAGERY"
     try:
         from .model import flood as fm
 

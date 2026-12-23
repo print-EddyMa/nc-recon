@@ -40,6 +40,7 @@ _MISSING = {
     "LIDAR_UNAVAILABLE": "lidar was not available",
     "REPLACED_BY_M": None,
     "M2_OFF": None,
+    "M2_OTHER_IMAGERY": "not trained on this kind of photo",
 }
 
 

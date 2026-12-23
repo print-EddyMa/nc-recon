@@ -99,6 +99,7 @@ channels:
     # docs/model/FLOOD_MODEL.md. Missing weights leave E1 in place.
     mode: replace
     states: [NC]
+    photos: {pre: [nc_2020_2023], post: [nc_helene_2025, eri]}
   H:
     name: hazard footprint (where the hazard reached, how hard)
     # Context, not an observation of the building: it says what the hazard

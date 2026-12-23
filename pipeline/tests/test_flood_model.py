@@ -1,6 +1,8 @@
 """M2 (flood and landslide model): area shares, levels, wiring, review routing. Offline."""
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pytest
 
@@ -61,7 +63,7 @@ def test_damage_and_doubtful_no_damage_go_to_a_person():
     assert any(r.startswith("UNCALIBRATED_SEVERE") for r in decide(_chs(_pred(.1, .1, .8))).review_reasons)
 
 
-def test_only_north_carolina_floods_and_missing_weights_are_never_fatal(monkeypatch):
+def test_only_north_carolina_floods_and_missing_weights_are_never_fatal(monkeypatch, tmp_path):
     w: list[str] = []
     assert "M2" in hz.channels_for(["riverine_flood"]) and "M2" not in hz.channels_for(["wildfire"])
     assert pl.m2_for_area({"M2"}, "TX", "a", "b", [], w) == (None, "NOT_APPLICABLE_FOR_HAZARD") and not w
@@ -70,7 +72,13 @@ def test_only_north_carolina_floods_and_missing_weights_are_never_fatal(monkeypa
         raise FileNotFoundError("ncrecon-flood-v1.npz")
 
     monkeypatch.setattr(flood, "load", gone)
-    assert pl.m2_for_area({"M2"}, "NC", "a", "b", [], w) == (None, "M2_WEIGHTS_MISSING") and "weights not found" in w[0]
+    photos = {"pre": {"source": "nc_2020_2023"}, "post": {"source": "maxar"}}
+    (tmp_path / "imagery.json").write_text(json.dumps(photos))
+    pre = str(tmp_path / "pre.tif")
+    assert pl.m2_for_area({"M2"}, "NC", pre, "b", [], w) == (None, "M2_OTHER_IMAGERY") and not w
+    photos["post"]["source"] = "eri"
+    (tmp_path / "imagery.json").write_text(json.dumps(photos))
+    assert pl.m2_for_area({"M2"}, "NC", pre, "b", [], w) == (None, "M2_WEIGHTS_MISSING") and "weights not found" in w[0]
 
 
 def test_train_and_load_round_trip(tmp_path, monkeypatch):

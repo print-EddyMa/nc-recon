@@ -1918,6 +1918,8 @@ function evidenceSays(e: OpsProps["evidence"][number]): string {
     if (why.startsWith("NO_POST_EVENT_LIDAR") || why.startsWith("LIDAR")) return "no lidar flown after the event";
     if (why.startsWith("NOT_APPLICABLE")) return "does not apply to this hazard";
     if (why.startsWith("IMAGE_NODATA")) return "photo is missing here";
+    if (why.startsWith("REPLACED_BY")) return "replaced by the NC Recon model";
+    if (why.startsWith("M2_OTHER_IMAGERY")) return "not trained on this kind of photo";
     return "not available";
   }
   if (e.id === "M2") {
