@@ -286,7 +286,8 @@ def _secondary(job: Job) -> None:
     # the damage assessment is the product; a secondary source being down
     # (CDC SVI, Census, ...) must never throw it away
     for label, args in (("estimating people", ["ops-impact", "--area", job.area]),
-                        ("writing brief", ["ops-brief", "--area", job.area])):
+                        ("writing brief", ["ops-brief", "--area", job.area]),
+                        ("planning the response", ["ops-response", "--area", job.area])):
         try:
             _run(job, label, args)
         except Cancelled:

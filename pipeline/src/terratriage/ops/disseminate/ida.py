@@ -97,15 +97,19 @@ def validation_note(hazards: list[str], audience: str = "state") -> str:
             f"for {which}. " + TAIL[audience][1])
 
 
+ROAD = {"service": "driveway or service road", "residential": "residential road", "track": "track",
+        "unclassified": "local road"}
+
+
 def _streets(layers: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Roads in the response layer that cut access, one row per named road."""
+    """Roads in the response layer that cut access, one row per road."""
     by: dict[str, dict[str, Any]] = {}
     for f in (layers or {}).get("features") or []:
         p = f.get("properties") or {}
         if p.get("layer") != "road" or p.get("status") not in ("blocked", "debris", "bridge"):
             continue
-        name = (p.get("name") or "").strip() or f"Unnamed {p.get('highway') or 'road'} ({p.get('way')})"
-        r = by.setdefault(name, {"street": name, "status": set(), "reasons": set(), "segments": 0,
+        name = (p.get("name") or "").strip() or f"Unnamed {ROAD.get(p.get('highway'), 'road')}"
+        r = by.setdefault((p.get("name") or "").strip() or str(p.get("way")), {"street": name, "status": set(), "reasons": set(), "segments": 0,
                                  "highway": p.get("highway"), "lon": None, "lat": None})
         r["status"].add(p["status"])
         r["reasons"].update(p.get("why") or [])

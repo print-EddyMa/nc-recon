@@ -175,8 +175,13 @@ def areas():
     return out
 
 
+# what the app's map and building panel never read: most of the download
+NOT_IN_APP = ("measurements", "fema", "reason_codes", "source_ids", "nsi_match", "evidence_unavailable",
+              "prediction_set", "usng_1m", "cbfips_2010", "foundation_type")
+
+
 @router.get("/areas/{area}")
-def area(area: str, request: Request, authorization: str | None = Header(default=None)):
+def area(area: str, request: Request, view: str = "", authorization: str | None = Header(default=None)):
     # building-level (centroids ~ addresses): responder only
     _responder(request, authorization)
     fc = _load(area)
@@ -194,6 +199,9 @@ def area(area: str, request: Request, authorization: str | None = Header(default
                                          "field_utc": hit["utc"]}}
             feats.append(f)
         fc = {**fc, "features": feats}
+    if view == "app":
+        fc = {**fc, "features": [{**f, "properties": {k: v for k, v in (f.get("properties") or {}).items()
+                                                       if k not in NOT_IN_APP}} for f in fc["features"]]}
     audit.record("view_area", request, area)
     return JSONResponse(fc, headers={"Cache-Control": "no-cache, private"})
 

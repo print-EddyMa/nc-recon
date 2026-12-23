@@ -52,13 +52,14 @@ app still carries the outline until it is changed on purpose.
 |---|---|---|
 | Rail (288 px) | Which areas, worst first, grouped by event; jobs in progress | New assessment (`N`) |
 | Map | What this area looks like, with its own imagery | Pick a structure |
-| Inspector (408 px) | What to do next: Overview · Review · Respond · People · Checks | The next step, written out |
+| Inspector (408 px) | What to do next: Overview · Review · Respond · People · Brief | The next step, written out |
 
 - **Area rows**: name, role tag (TEST / TUNE only), a damage strip of expected
   counts, `~N ≥ Major` and the review count in mono. Active row: accent-soft
   fill with a hairline ring (never a side stripe).
 - **Overview tab**: two figures with ranges, the level table with inline
-  bars, **Next steps** (review, brief, GIS), caveats folded.
+  bars, one line that opens Checks. One Export menu in the header holds every
+  file.
 - **Review tab**: queue rows carry the level as text and swatch (never colour
   alone), grid reference, probability and people; structure view with
   before/after chips, probability bar, why it needs a person, keyed label
@@ -66,12 +67,12 @@ app still carries the outline until it is changed on purpose.
 - **Respond tab**: lifelines (status shape + colour), who is cut off (three
   scenarios), search priority by USNG 1 km square, landing candidates, supplies,
   losses and debris, KML plan. Its map layers appear only while it is open.
-- **Checks tab**: every published field record or measurement that covers the
+- **Checks** (opened from Overview): every published field record or measurement that covers the
   area, each in the shape its data supports (agreement both ways, positives
   found, ground change), caveats always one click away.
-- **New assessment**: four numbered steps beside the map (event, place,
-  size, check and run); the event step can start from a FEMA disaster number
-  and shows the draft before anything is registered.
+- **New assessment**: three steps (event, place, size) and one button. The
+  button names what is still missing, checks that photos cover the spot, then
+  starts the run. An unlisted event can start from its FEMA disaster number.
 - **Map controls**: imagery bar top-left (After · Before · **Swipe** · Map,
   with the capture date; hold `B` to flicker to before); legend bottom-left
   that is also the filter (click a level to hide it; "needs review only").
@@ -264,6 +265,10 @@ Shared panels: `components/ops/SystemPanels.tsx` (sources, access, accuracy),
 
 ## Copy
 
+No internal code ever reaches a screen or a file: `ops/disseminate/words.py`
+turns them into words for exports, `Ops.tsx` for screens. A line that only
+repeats what the control already says is removed.
+
 Plain, specific, sentence case; the real source name, the real number, the
 real date. No em dashes. FEMA vocabulary for damage and lifelines. Estimates
 say they are estimates where it matters: landing zones are reconnaissance
@@ -272,6 +277,8 @@ bound, not a finding.
 
 ## Declined, and why
 
+- Pill chips as filters, coloured-dot option grids, helper text under every
+  field: more to read, nothing more to do.
 - Command palette, auto-tilt, auto-rotating cameras, count-ups: decoration on
   an instrument (the marketing site's one replay count is labelled as a replay). (3D is an opt-in view, below, never the default.)
 - Cesium / Google 3D tiles and paid traffic: metered services and a second map

@@ -30,6 +30,7 @@ import re
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import numpy as np
@@ -77,6 +78,7 @@ SERVICES = {
 def _url(service: str, op: str = "") -> str:
     spec = SERVICES[service]
     return f"{spec.get('root', ROOT)}/{spec['path']}/ImageServer" + (f"/{op}" if op else "")
+PARALLEL = 4   # tiles asked for at once; polite to a public server
 MAX_PX = 2000  # 4000 px requests return an HTML error page; 2500 works
 
 
@@ -105,7 +107,6 @@ def _upsample(arr: np.ndarray, H: int, W: int) -> np.ndarray:
 
 def export_window_at(service: str, bounds_xy: tuple[float, float, float, float], epsg: int,
                      res_m: float) -> np.ndarray:
-    import rasterio
     from rasterio.io import MemoryFile
 
     spec = SERVICES[service]
@@ -115,37 +116,40 @@ def export_window_at(service: str, bounds_xy: tuple[float, float, float, float],
     H = int(round((y1 - y0) / res_m))
     nb = len(spec["bands"])
     out = np.zeros((nb, H, W), dtype="uint8")
-    for r0 in range(0, H, max_px):
-        for c0 in range(0, W, max_px):
-            h, w = min(max_px, H - r0), min(max_px, W - c0)
-            bx = (x0 + c0 * res_m, y1 - (r0 + h) * res_m, x0 + (c0 + w) * res_m, y1 - r0 * res_m)
-            q = {
-                "bbox": ",".join(f"{v:.3f}" for v in bx), "bboxSR": epsg, "imageSR": epsg,
-                "size": f"{w},{h}", "format": "tiff", "pixelType": "U8",
-                "bandIds": ",".join(str(b - 1) for b in spec["bands"]),
-                "interpolation": "RSP_BilinearInterpolation", "f": "image",
-            }
-            url = _url(service, "exportImage") + "?" + urllib.parse.urlencode(q)
-            data = None
-            for i in range(4):
-                try:
-                    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-                    with urllib.request.urlopen(req, timeout=180) as r:  # noqa: S310
-                        data = r.read()
-                        ctype = r.headers.get("Content-Type", "")
-                    if "tiff" not in ctype:
-                        raise SchemaError(f"{service}: exportImage returned {ctype}: {data[:120]!r}")
-                    break
-                except Exception as ex:  # noqa: BLE001 - incl. transient HTML error pages
-                    if i == 3:
-                        raise SourceUnavailable(f"{service} exportImage failed: {ex}") from ex
-                    time.sleep(2 ** (i + 1))
-            with MemoryFile(data) as mf, mf.open() as ds:
-                arr = ds.read()
-                if arr.shape[1:] != (h, w):
-                    arr = ds.read(out_shape=(ds.count, h, w))
-            out[:, r0:r0 + h, c0:c0 + w] = arr[:nb]
-    _ = rasterio
+    def tile(rc: tuple[int, int]) -> tuple[int, int, np.ndarray]:
+        r0, c0 = rc
+        h, w = min(max_px, H - r0), min(max_px, W - c0)
+        bx = (x0 + c0 * res_m, y1 - (r0 + h) * res_m, x0 + (c0 + w) * res_m, y1 - r0 * res_m)
+        q = {
+            "bbox": ",".join(f"{v:.3f}" for v in bx), "bboxSR": epsg, "imageSR": epsg,
+            "size": f"{w},{h}", "format": "tiff", "pixelType": "U8",
+            "bandIds": ",".join(str(b - 1) for b in spec["bands"]),
+            "interpolation": "RSP_BilinearInterpolation", "f": "image",
+        }
+        url = _url(service, "exportImage") + "?" + urllib.parse.urlencode(q)
+        for i in range(4):
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+                with urllib.request.urlopen(req, timeout=180) as r:  # noqa: S310
+                    data = r.read()
+                    ctype = r.headers.get("Content-Type", "")
+                if "tiff" not in ctype:
+                    raise SchemaError(f"{service}: exportImage returned {ctype}: {data[:120]!r}")
+                break
+            except Exception as ex:  # noqa: BLE001 - incl. transient HTML error pages
+                if i == 3:
+                    raise SourceUnavailable(f"{service} exportImage failed: {ex}") from ex
+                time.sleep(2 ** (i + 1))
+        with MemoryFile(data) as mf, mf.open() as ds:
+            arr = ds.read()
+            if arr.shape[1:] != (h, w):
+                arr = ds.read(out_shape=(ds.count, h, w))
+        return r0, c0, arr[:nb]
+
+    # a few at a time: most of a new assessment's wait is this download
+    with ThreadPoolExecutor(PARALLEL) as pool:
+        for r0, c0, arr in pool.map(tile, [(r, c) for r in range(0, H, max_px) for c in range(0, W, max_px)]):
+            out[:, r0:r0 + arr.shape[1], c0:c0 + arr.shape[2]] = arr
     return out
 
 

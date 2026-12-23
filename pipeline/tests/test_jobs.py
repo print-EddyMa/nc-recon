@@ -167,7 +167,8 @@ def test_reassess_runs_analysis_only_and_keeps_the_area_on_failure(ops_area, mon
     monkeypatch.setattr(jobs, "_run", lambda job, label, args: calls.append(label))
     j2 = jobs.submit_reassess(ops_area)
     jobs.run_job(j2)
-    assert j2.status == "done" and calls == ["assessing structures", "estimating people", "writing brief"]
+    assert j2.status == "done" and calls == ["assessing structures", "estimating people", "writing brief",
+                                                "planning the response"]
 
 
 def test_reassess_refusals(ops_area, tmp_path):

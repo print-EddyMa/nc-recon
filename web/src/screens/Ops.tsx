@@ -18,7 +18,6 @@ import {
   HAZARD_LABEL,
   NOT_ASSESSED_HEX,
   POST_SOURCE_LABEL,
-  PRE_SOURCE_LABEL,
   ago,
   cancelJob,
   checkCoverageFull,
@@ -750,7 +749,7 @@ function MapNotice({ children }: { children: ReactNode }) {
 // --------------------------------------------------------------------------- //
 // rail: jobs and areas
 // --------------------------------------------------------------------------- //
-const STEPS = ["choosing imagery", "fetching imagery", "assessing structures", "estimating people", "writing brief"];
+const STEPS = ["choosing imagery", "fetching imagery", "assessing structures", "estimating people", "writing brief", "planning the response"];
 
 const JOB_STATUS: Record<Job["status"], string> = {
   queued: "Waiting for the previous assessment",
@@ -2993,9 +2992,9 @@ function responseLayers(
 // new assessment: a four-step form beside the map
 // --------------------------------------------------------------------------- //
 const SIZES = [
-  { half_m: 400, label: "Small", detail: "0.8 km across · about 2 min" },
-  { half_m: 800, label: "Medium", detail: "1.6 km across · about 4 min" },
-  { half_m: 1200, label: "Large", detail: "2.4 km across · 10+ min" },
+  { half_m: 400, label: "Small", detail: "0.5 mi across" },
+  { half_m: 800, label: "Medium", detail: "1 mi across" },
+  { half_m: 1200, label: "Large", detail: "1.5 mi across" },
 ];
 /** US states and territories: the API refuses anything else */
 const inUS = (lo: number, la: number) => lo >= -180 && lo <= -64 && la >= 17 && la <= 72;
@@ -3029,7 +3028,7 @@ function NewAssessment({
   const [lat, setLat] = useState("");
   const [lon, setLon] = useState("");
   const [half, setHalf] = useState(400);
-  const [cov, setCov] = useState<{ ok: boolean; text: string; pre?: string; post?: string } | "checking" | null>(null);
+  const [cov, setCov] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [lastPick, setLastPick] = useState<[number, number] | null>(null);
 
@@ -3104,50 +3103,32 @@ function NewAssessment({
     return ev.id;
   };
 
-  const check = async () => {
-    setCov("checking");
+  // photos are checked first, so a run never starts where there is nothing to read
+  const run = async () => {
+    setBusy(true);
+    setCov(null);
     try {
-      const c = await checkCoverageFull(await ensureEvent(), lo, la);
-      setCov(
-        c.covered
-          ? {
-              ok: true,
-              text: "Imagery covers this point.",
-              post: POST_SOURCE_LABEL[c.post_source ?? ""] ?? c.post_source,
-              pre: c.pre_source ? (PRE_SOURCE_LABEL[c.pre_source] ?? c.pre_source) : undefined,
-            }
-          : {
-              ok: false,
-              text: /post-event imagery/i.test(c.reason ?? "")
-                ? "No after-event imagery covers this spot yet. NOAA flies major storms; smaller events may never be flown."
-                : (c.reason ?? "Not covered."),
-            },
-      );
+      const id = await ensureEvent();
+      const c = await checkCoverageFull(id, lo, la);
+      if (!c.covered) {
+        setCov(/post-event imagery/i.test(c.reason ?? "")
+            ? "No photos from after the event cover this spot yet."
+            : (c.reason ?? "No photos cover this spot."));
+        return;
+      }
+      onSubmitted(await submitAssessment({ event: id, name: name.trim(), lon: lo, lat: la, half_m: half }));
     } catch (e) {
       const m = (e as Error).message;
-      setCov({
-        ok: false,
-        text: /40[13]/.test(m)
-          ? "Responder access is needed to check imagery: set it with the key in the top bar."
-          : `Check failed: ${m}`,
-      });
-    }
-  };
-
-  const submit = async () => {
-    setBusy(true);
-    try {
-      onSubmitted(await submitAssessment({ event: await ensureEvent(), name: name.trim(), lon: lo, lat: la, half_m: half }));
-    } catch (e) {
-      toast.error((e as Error).message);
+      if (/40[13]/.test(m)) setCov("This needs an access key. Set it with the key in the top bar.");
+      else toast.error(m);
     } finally {
       setBusy(false);
     }
   };
 
-  const ev = events?.find((e) => e.id === event);
   const eventOk = !!event && newOk;
-  const steps = [eventOk, coordsOk && name.trim().length >= 2, true, cov !== null && cov !== "checking" && cov.ok];
+  const placeOk = coordsOk && name.trim().length >= 2;
+  const todo = !eventOk ? "Choose the event" : !coordsOk ? "Choose the place" : !placeOk ? "Name the place" : null;
 
   return (
     <div className="flex flex-col md:min-h-0 md:flex-1">
@@ -3158,56 +3139,46 @@ function NewAssessment({
         </button>
       </header>
       <div className="space-y-5 p-4 md:min-h-0 md:flex-1 md:overflow-y-auto">
-        <Step n={1} title="What happened?" done={!!type}>
-          <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Kind of event">
-            {EVENT_TYPES.map((t) => (
-              <button
-                key={t.id}
-                role="radio"
-                aria-checked={type === t.id}
-                onClick={() => {
-                  setType(t.id);
-                  setCov(null);
-                  if (event !== NEW_EVENT) setEvent("");
-                }}
-                className={`pressable flex items-center gap-2 rounded border px-2 py-1.5 text-left text-[13px] ${
-                  type === t.id ? "border-accent bg-accent-soft text-ink" : "border-line-strong text-ink-dim hover:bg-surface-2"
-                }`}
-              >
-                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: HAZARD_DOT[t.hazards[0]] }} aria-hidden />
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </Step>
-
-        <Step n={2} title="Which event" done={eventOk}>
+        <Step n={1} title="Event" done={eventOk}>
           <select
             className="field"
-            value={event}
+            value={type}
             onChange={(e) => {
-              setEvent(e.target.value);
+              setType(e.target.value as EventTypeId);
               setCov(null);
+              if (event !== NEW_EVENT) setEvent("");
             }}
-            aria-label="Event"
-            disabled={!type}
+            aria-label="What happened"
           >
             <option value="" disabled>
-              {type ? "Choose an event" : "Choose what happened first"}
+              What happened?
             </option>
-            {matching.map((e) => (
-              <option key={e.id} value={e.id}>
-                {plainEvent(e.name)} · {e.incident_begin.slice(0, 7)}
+            {EVENT_TYPES.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
               </option>
             ))}
-            <option value={NEW_EVENT}>A new event…</option>
           </select>
-          {ev && (
-            <div className="mt-1.5 text-xs text-ink-faint">
-              <span className="font-mono text-ink-dim">{ev.declarations.join(", ") || "provisional"}</span> · from{" "}
-              <span className="font-mono">{ev.incident_begin}</span> · after-event imagery from{" "}
-              {ev.post_sources.map((s) => POST_SOURCE_LABEL[s]?.split(" (")[0] ?? s).join(", ")}
-            </div>
+          {type && (
+            <select
+              className="field mt-2"
+              value={event}
+              onChange={(e) => {
+                setEvent(e.target.value);
+                setCov(null);
+              }}
+              aria-label="Event"
+            >
+              <option value="" disabled>
+                Which event?
+              </option>
+              {matching.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {plainEvent(e.name)} · {e.incident_begin.slice(0, 7)}
+                </option>
+              ))}
+              <option value={NEW_EVENT}>A new event</option>
+            </select>
           )}
           {event === NEW_EVENT && (
             <div className="mt-2 space-y-2 rounded border border-line bg-canvas p-2.5 text-xs">
@@ -3229,16 +3200,12 @@ function NewAssessment({
                   <input className="field mt-1 font-mono" value={evEri} onChange={(e) => setEvEri(e.target.value)} placeholder="none" />
                 </label>
               )}
-              <p className="text-ink-faint">
-                After-event imagery decides what can be read from above: NOAA flies major storms; smaller events may have none yet, and
-                field reports cover them instead.
-              </p>
             </div>
           )}
-          {event !== NEW_EVENT && <FromFema onCreated={(id) => reloadEvents(id)} />}
+          {type && !event && <FromFema onCreated={(id) => reloadEvents(id)} />}
         </Step>
 
-        <Step n={3} title="Place" done={steps[1]}>
+        <Step n={2} title="Place" done={placeOk}>
           <PlaceSearch
             onPick={(p) => {
               setLon(p.lon.toFixed(5));
@@ -3255,16 +3222,16 @@ function NewAssessment({
           >
             {picking ? "Click the map… (cancel)" : coordsOk ? "Move it on the map" : "Or click the map"}
           </Button>
-          <label className="mt-2 block">
-            <span className="text-xs text-ink-dim">Name this area</span>
+          {coordsOk && <label className="mt-2 block">
+            <span className="text-xs text-ink-dim">Name</span>
             <input
               className="field mt-1"
               value={name}
               maxLength={60}
-              placeholder="e.g. Marion downtown"
+              placeholder="Marion downtown"
               onChange={(e) => setName(e.target.value)}
             />
-          </label>
+          </label>}
           <details className="mt-2 text-xs text-ink-dim">
             <summary className="cursor-pointer py-1 hover:text-ink">
               {coordsOk ? <span className="tnum font-mono">{la.toFixed(4)}, {lo.toFixed(4)}</span> : "Type coordinates"}
@@ -3305,7 +3272,7 @@ function NewAssessment({
           )}
         </Step>
 
-        <Step n={4} title="Size" done={steps[2] && coordsOk}>
+        <Step n={3} title="Size" done={coordsOk}>
           <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Area size">
             {SIZES.map((s) => (
               <button
@@ -3324,43 +3291,20 @@ function NewAssessment({
           </div>
         </Step>
 
-        <Step n={5} title="Check and run" done={steps[3]}>
-          {cov && cov !== "checking" && cov.ok ? (
-            <Button variant="primary" className="w-full" onClick={submit} disabled={busy || !eventOk || name.trim().length < 2} busy={busy}>
-              Run assessment
-            </Button>
-          ) : (
-            <Button variant="primary" className="w-full" onClick={check} disabled={!coordsOk || !eventOk || cov === "checking"} busy={cov === "checking"}>
-              Check for imagery
-            </Button>
-          )}
-          {(!coordsOk || !eventOk) && (
-            <p className="mt-1.5 text-xs text-ink-faint">
-              {!type ? "Start with what happened." : !eventOk ? "Choose or name the event." : "Choose the place."}
-            </p>
-          )}
-          {cov && cov !== "checking" && (
-            <div
-              className={`mt-2 rounded border p-2.5 text-xs leading-relaxed ${
-                cov.ok ? "border-st-ok/40 bg-st-ok/10" : "border-st-bad/40 bg-st-bad/10"
-              }`}
-              role="status"
-            >
-              <b className="text-ink">{cov.text}</b>
-              {cov.pre && <div className="text-ink-dim">Before: {cov.pre}</div>}
-              {cov.post && <div className="text-ink-dim">After: {cov.post}</div>}
-              {!cov.ok && (
-                <a className="mt-1 inline-block font-medium text-accent hover:underline" href="#/field">
-                  File a field report instead
-                </a>
-              )}
-            </div>
-          )}
-          {name.trim().length < 2 && coordsOk && (
-            <p className="mt-1.5 text-xs text-ink-faint">Give the place a name to run it.</p>
-          )}
-        </Step>
       </div>
+      <footer className="shrink-0 border-t border-line p-4">
+        {cov && (
+          <div className="mb-3 text-[13px] leading-snug" role="status">
+            <p className="text-ink">{cov}</p>
+            <a className="mt-1 inline-block font-medium text-accent hover:underline" href="#/field">
+              File a field report instead
+            </a>
+          </div>
+        )}
+        <Button variant="primary" className="w-full" onClick={run} disabled={!!todo || busy} busy={busy}>
+          {busy ? "Checking for photos" : (todo ?? "Run assessment")}
+        </Button>
+      </footer>
     </div>
   );
 }

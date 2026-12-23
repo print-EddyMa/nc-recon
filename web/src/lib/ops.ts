@@ -54,11 +54,9 @@ export interface Evidence {
 
 export interface OpsProps {
   ncr_id: string;
-  source_ids: Record<string, string | number>;
   footprint_source: string | null;
   area_m2?: number;
   centroid: [number, number];
-  usng_1m: string;
   usng_10m: string;
   damage_level: FemaClass | null;
   /** a confirmed inspector call from a field photo (it replaces the imagery call) */
@@ -68,10 +66,7 @@ export interface OpsProps {
   confidence: number | null;
   needs_review: boolean;
   review_reasons: string[];
-  prediction_set: FemaClass[] | null;
-  reason_codes: string[];
   evidence: Evidence[];
-  evidence_unavailable: Record<string, string>;
   occupancy: string | null;
   primary_occupancy?: string | null;
   flags: Record<string, boolean>;
@@ -208,7 +203,7 @@ async function getJSON<T>(path: string, auth = false): Promise<T> {
 
 export const loadOpsAreas = () => getJSON<OpsAreaSummary[]>("/ops/areas");
 export const loadOpsArea = (id: string) =>
-  getJSON<OpsCollection>(`/ops/areas/${encodeURIComponent(id)}`, true);
+  getJSON<OpsCollection>(`/ops/areas/${encodeURIComponent(id)}?view=app`, true);
 export interface HealthBoard {
   checked_utc: string;
   sources: HealthRow[];

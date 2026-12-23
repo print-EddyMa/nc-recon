@@ -353,6 +353,13 @@ def cmd_truth_export(a):
     print(f"[truth] {sheet['records']} verified records -> {out}")
 
 
+def cmd_ops_response(a):
+    from terratriage.ops.response.build import build
+
+    build(a.area)
+    print(f"response plan written for {a.area}")
+
+
 def cmd_ops_brief(a):
     from terratriage.ops.disseminate.brief import brief
 
@@ -522,6 +529,9 @@ def main():
     ob = sub.add_parser("ops-brief", help="ops mode: one-page situation brief (HTML + text)")
     ob.add_argument("--area", required=True)
     ob.set_defaults(fn=cmd_ops_brief)
+    orp = sub.add_parser("ops-response", help="ops mode: roads, cut-off homes, search order, landing sites (responder)")
+    orp.add_argument("--area", required=True)
+    orp.set_defaults(fn=cmd_ops_response)
     oa = sub.add_parser("ops-ida", help="ops mode: initial damage assessment packet in FEMA PDA formats (responder)")
     oa.add_argument("--area", required=True)
     oa.set_defaults(fn=cmd_ops_ida)
