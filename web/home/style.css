@@ -36,6 +36,7 @@ button { font: inherit; color: inherit }
 #stage { z-index: -1; opacity: 0; touch-action: pan-y; cursor: grab }
 #stage:active { cursor: grabbing }
 [data-stage] #stage { opacity: 1; transition: opacity .5s }
+[data-intro] #stage { transition: none }
 [data-flat] #stage, [data-flat] .depth { display: none }
 .top { position: absolute; inset: 0 0 auto; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px var(--pad) }
 .top > div { display: flex; align-items: center; gap: clamp(14px, 2.2vw, 30px); font-size: 15.5px }
@@ -58,8 +59,6 @@ button { font: inherit; color: inherit }
 .depth button { min-width: 88px; height: 44px; padding: 0 14px; border: 0; border-radius: 11px; background: none; font: 520 15.5px/1 var(--sans); color: #E4DCCB; cursor: pointer; transition: background .25s, color .25s }
 .depth button:hover { color: #fff; background: rgba(251,243,226,.1) }
 .depth button[aria-pressed="true"] { background: var(--cream); color: var(--ink) }
-#skip { position: absolute; left: 50%; bottom: 34px; translate: -50% 0; z-index: 6; height: 42px; padding: 0 18px; border-radius: 21px; border: 1px solid rgba(251,243,226,.24); background: rgba(12,14,16,.66); color: var(--cream); font: 500 14.5px/1 var(--sans); cursor: pointer }
-#skip[hidden] { display: none }
 /* until the opening is over, only the way into the app is on screen */
 [data-intro] .title, [data-intro] .depth, [data-intro] .poster { opacity: 0; visibility: hidden }
 .pin { position: absolute; left: 0; top: 0; z-index: 3; opacity: 0; visibility: hidden; transition: opacity .5s, visibility 0s .5s }

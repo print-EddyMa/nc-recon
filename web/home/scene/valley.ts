@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { NOISE } from './geo'
+import type { Pictures } from './pictures'
 
 /** The valley in 3D: USGS 3DEP elevation under NC OneMap imagery, building
  * outlines standing on it. Outlines are neutral: no damage levels here.
@@ -24,13 +25,11 @@ export class Valley {
   private began: Promise<void> | null = null
 
   private web: string
-  private loader: THREE.TextureLoader
-  private aniso: number
+  private pics: Pictures
 
-  constructor(web: string, loader: THREE.TextureLoader, aniso: number) {
+  constructor(web: string, pics: Pictures) {
     this.web = web
-    this.loader = loader
-    this.aniso = aniso
+    this.pics = pics
   }
 
   load() {
@@ -50,7 +49,7 @@ export class Valley {
     const [b64, boxes, tex] = await Promise.all([
       fetch(`${this.web}dem.json`).then((r) => r.json() as Promise<string>),
       fetch(`${this.web}home/buildings.json`).then((r) => r.json() as Promise<number[][]>),
-      this.loader.loadAsync(`${this.web}post.webp`),
+      this.pics.get(`${this.web}post.webp`),
     ])
     const raw = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
     const dm = new Uint16Array(raw.buffer)
@@ -58,8 +57,6 @@ export class Valley {
     for (const d of dm) lo = Math.min(lo, d)
     for (let i = 0; i < DW * DH; i++) this.dem[i] = ((dm[i] - lo) / 10000) * LIFT
 
-    tex.colorSpace = THREE.NoColorSpace
-    tex.anisotropy = this.aniso
     const g = new THREE.PlaneGeometry(W, H, DW - 1, DH - 1)
     g.rotateX(-Math.PI / 2)
     const p = g.attributes.position

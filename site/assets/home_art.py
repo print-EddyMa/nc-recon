@@ -3,8 +3,8 @@
 Reads site/assets/src_home/ (git-ignored; every source and its credit is in
 site/assets/web/home/CREDITS.txt) and writes site/assets/web/home/.
 
-shot_*.webp   opening shots, cropped so each round subject has the same centre and
-              radius (300 px in a 1600x1000 frame): the page morphs one into the next
+arc*_*.webp   opening shots, each bent so its own edge lies on the hero's horizon: the page
+              cuts from one to the next and the line never moves (arcs_ is for tall screens)
 globe/z*.webp the Earth on 26 Sep 2024 and nested views down to the valley
 panel_*.webp  the three macro panels
 """
@@ -12,12 +12,11 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image, ImageFilter, ImageOps
+from PIL import Image, ImageFilter
 
 Image.MAX_IMAGE_PIXELS = None
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC, OUT = os.path.join(HERE, "src_home"), os.path.join(HERE, "web", "home")
-W, H, R = 1600, 1000, 300
 
 
 def load(n):
@@ -52,48 +51,57 @@ def grain(im, amt=9, seed=1, size=1.0):
     return Image.fromarray(np.clip(a + g[..., None] * amt / 20 * (0.35 + a / 255), 0, 255).astype(np.uint8))
 
 
-def circle(src, cx, cy, r, crop=None, pad=0):
-    """The crop that puts the source's circle at the frame's centre, radius R;
-    what the source does not reach is mirrored."""
-    if pad:                         # a disc on black: more black, not more discs
-        src = ImageOps.expand(src, pad)
-        cx, cy = cx + pad, cy + pad
-    im = src.crop(crop) if crop else src
-    if crop:
-        cx, cy = cx - crop[0], cy - crop[1]
-    k = r / R
-    a = np.asarray(im)
-    ys = np.abs((np.arange(H) - H / 2) * k + cy)
-    xs = np.abs((np.arange(W) - W / 2) * k + cx)
-    mir = lambda v, n: np.where(v > n - 1, 2 * (n - 1) - v, v).clip(0, n - 1)
-    ys, xs = mir(ys, im.height), mir(xs, im.width)
-    if k > 1:                       # shrinking: smooth first
-        a = np.asarray(im.filter(ImageFilter.GaussianBlur(k * .45)))
-    y0, x0 = np.floor(ys).astype(int), np.floor(xs).astype(int)
-    y1, x1 = np.minimum(y0 + 1, im.height - 1), np.minimum(x0 + 1, im.width - 1)
-    fy, fx = (ys - y0)[:, None, None], (xs - x0)[None, :, None]
-    b = a.astype(np.float32)
-    out = (b[y0][:, x0] * (1 - fx) + b[y0][:, x1] * fx) * (1 - fy) + (b[y1][:, x0] * (1 - fx) + b[y1][:, x1] * fx) * fy
-    return Image.fromarray(out.astype(np.uint8))
+# The opening's frame, in units of the Earth's radius as the hero shows it: the horizon is
+# the circle of radius 1 round (0, 0), and web/home/scene/intro.ts reads the same numbers.
+FX, FY0, FY1 = 1.06, .5, 1.6
+
+
+def arc(im, cx, cy, r, rot=0, k=1.0, kr=None, ry=None, tilt=0, fill=None, wide=True):
+    """Bend a picture so its own edge (a circle, or an ellipse with ry and tilt) lies on the
+    horizon. rot: which way in the source is up. k, kr: how much of the source fits along
+    and across the edge. Past the source it is `fill`, else mirrored."""
+    px, x1 = (1000, FX) if wide else (800, .5)
+    kr = kr or k
+    w, h_ = int(2 * x1 * px), int((FY1 - FY0) * px)
+    x, y = np.meshgrid((np.arange(w) + .5) / px - x1, FY1 - (np.arange(h_) + .5) / px)
+    p, q = np.arctan2(x, y) * k + np.radians(rot), 1 + (np.hypot(x, y) - 1) * kr
+    u, v = q * np.sin(p) * r, -q * np.cos(p) * (ry or r)
+    t = np.radians(tilt)
+    sx, sy = cx + u * np.cos(t) - v * np.sin(t), cy + u * np.sin(t) + v * np.cos(t)
+    s = r * max(k, kr) / px
+    if s > 1:                       # shrinking: smooth first
+        im = im.filter(ImageFilter.GaussianBlur(s * .45))
+    a = np.asarray(im, np.float32)
+    hh, ww = a.shape[:2]
+    out = (sx < 0) | (sx > ww - 1) | (sy < 0) | (sy > hh - 1)
+    mir = lambda c, n: np.where(np.abs(c) > n - 1, 2 * (n - 1) - np.abs(c), np.abs(c)).clip(0, n - 1.001)
+    sx, sy = mir(sx, ww), mir(sy, hh)
+    i, j = sx.astype(int), sy.astype(int)
+    fx, fy = (sx - i)[..., None], (sy - j)[..., None]
+    o = (a[j, i] * (1 - fx) + a[j, i + 1] * fx) * (1 - fy) + (a[j + 1, i] * (1 - fx) + a[j + 1, i + 1] * fx) * fy
+    if fill is not None:
+        o[out] = fill
+    return Image.fromarray(o.clip(0, 255).astype(np.uint8))
 
 
 def shots():
+    black = (0, 0, 0)
     sun = load("sdo304.jpg")
-    sun.paste((0, 0, 0), (0, 1960, 2048, 2048))        # the archive's caption line
-    jobs = {
-        "eclipse": (circle(load("AFRC2017-0233-007.jpg"), 968, 632, 252), ["#04060a", "#1b2733", "#8fa7b4", "#fff6e2"], 0, .8),
-        "sun": (circle(sun, 1024, 1024, 790, None, 1400), ["#070201", "#7a1204", "#f0540f", "#ffd98a"], .1, .9),
-        "helix": (circle(load("PIA09178.jpg"), 960, 790, 330), ["#020a0c", "#04444a", "#1fb8a6", "#e8fff0"], .45, .8),
-        "jupiter": (circle(load("PIA23558.jpg"), 697, 642, 78, (424, 0, 1496, 1079)), ["#0a0103", "#7d0b10", "#f05a14", "#ffe7a3"], .35, 1),
-        "hexagon": (circle(load("PIA21611.jpg"), 512, 512, 250, (4, 4, 1016, 1020)), ["#03140f", "#0b4a35", "#5c9a45", "#f2e39a"], .15, 1.1),
-        "richat": (circle(load("iss075e0275000.jpg"), 1005, 640, 330), ["#040b26", "#123a8c", "#4d8fd0", "#f7ead2"], .12, 1.1),
-        "trails": (circle(load("iss073e0427643.jpg"), 1108, 430, 300), ["#080302", "#4b1c0a", "#c4641c", "#ffe9bd"], .2, 1),
-        "hector": (circle(load("iss056e129868.jpg"), 1000, 575, 140), ["#020a2a", "#0a2f9c", "#4f8bea", "#f4fbff"], 0, 1.9),
-        "owl": (circle(load("owl.jpg"), 1284, 1335, 54), ["#0a0503", "#43230f", "#b97b3c", "#ffdfa3"], .3, 1.5),
-        "heat": (circle(load("helene_ir.jpg"), 935, 1163, 130), ["#0b0628", "#3b1c8c", "#c2467c", "#ffc59a"], .12, 1),
+    sun.paste(black, (0, 1960, 2048, 2048))            # the archive's caption line
+    jobs = {                                           # in the order they play
+        "dish": (load("PIA10953.jpg"), dict(cx=471, cy=443, r=407, ry=236, tilt=38.3, rot=-22, fill=black), ["#040303", "#3a2b18", "#c4a266", "#fff0cd"], .1, .72),
+        "saturn": (load("PIA20507.jpg"), dict(cx=510, cy=1176, r=722, k=.7, kr=1, fill=black), ["#040303", "#4a2f12", "#c08a3c", "#ffe9b0"], 0, .9),
+        "trails": (load("iss073e0427643.jpg"), dict(cx=1108, cy=430, r=300, k=1.2, kr=.68), ["#080302", "#4b1c0a", "#c4641c", "#ffe9bd"], .2, 1.15),
+        "sun": (sun, dict(cx=1024, cy=1024, r=815, rot=-60, fill=black), ["#070201", "#7a1204", "#f0540f", "#ffd98a"], .1, .95),
+        "jupiter": (load("PIA21381.jpg"), dict(cx=618, cy=650, r=436, rot=-90, k=1.4, fill=black), ["#06020a", "#5a0f35", "#c4476a", "#ffd9c0"], .06, 1.1),
+        "richat": (load("iss075e0275000.jpg"), dict(cx=1005, cy=640, r=350, rot=20, k=1.35), ["#0a0626", "#35207e", "#7f6cc4", "#f3e4e0"], .1, 1.3),
+        "moon": (load("art002e016318.jpg"), dict(cx=1264, cy=589, r=369, rot=155, k=1.1), ["#03050c", "#142a5c", "#6f93cf", "#f6f4ea"], 0, 1.1),
+        "limb": (load("iss056e150297.jpg"), dict(cx=772, cy=7797, r=7736, rot=1.35, k=.112, kr=.2, fill=(2, 4, 8)), ["#03070c", "#123c5c", "#7fa3ad", "#fbf3e2"], .3, 1.25),
     }
-    for i, (n, (im, inks, keep, g)) in enumerate(jobs.items()):
-        save(grain(ramp(im, inks, keep, g, 1, 99.6), 7, i), "shot_" + n, 66)
+    for i, (n, (im, at, inks, keep, g)) in enumerate(jobs.items()):
+        for wide in (True, False):
+            a = grain(ramp(arc(im, wide=wide, **at), inks, keep, g, 45 if n == "dish" else 1, 99.6), 7, i)
+            save(a, ("arc_" if wide else "arcs_") + n, 66)
 
 
 def earth():

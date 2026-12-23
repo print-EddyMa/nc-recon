@@ -72,12 +72,6 @@ export function place(cam: THREE.PerspectiveCamera, v: View, w: number, h: numbe
   cam.updateMatrixWorld()
 }
 
-/** Height at which the whole Earth is a disc of radius px on screen. */
-export function altForDisc(px: number, h: number, fov: number) {
-  const ang = Math.atan((px / (h / 2)) * Math.tan((fov / 2) * D))
-  return 1 / Math.sin(ang) - 1
-}
-
 export const NOISE = /* glsl */ `
 float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 // film grain that changes 12 times a second, strongest in the mid tones

@@ -1,8 +1,9 @@
 import gsap from 'gsap'
 import * as THREE from 'three'
 import { Earth } from './earth'
-import { altForDisc, ll, place, type View } from './geo'
+import { ll, place, type View } from './geo'
 import { Intro, SHOTS } from './intro'
+import { Pictures } from './pictures'
 import { Satellites } from './satellites'
 import { Valley } from './valley'
 
@@ -17,6 +18,7 @@ export interface Pin { lon: number; lat: number; el: HTMLElement; w?: number }
 export class Stage {
   stop: Stop = 'orbit'
   private r: THREE.WebGLRenderer
+  private pics: Pictures
   private scene = new THREE.Scene()
   private cam = new THREE.PerspectiveCamera(FOV, 1, 0.01, 20)
   private earth: Earth
@@ -45,10 +47,9 @@ export class Stage {
     this.r.outputColorSpace = THREE.LinearSRGBColorSpace // the shaders write display colours
     this.r.autoClear = false
     this.r.setClearColor(0x04070a, 1)
-    const loader = new THREE.TextureLoader()
-    const an = Math.min(8, this.r.capabilities.getMaxAnisotropy())
-    this.earth = new Earth(BASE, loader, an)
-    this.valley = new Valley('/assets/web/', loader, an)
+    this.pics = new Pictures(this.r)
+    this.earth = new Earth(BASE, this.pics)
+    this.valley = new Valley('/assets/web/', this.pics)
     this.sats = new Satellites(this.r, this.earth.sun.value, canvas.clientWidth < canvas.clientHeight * 0.8)
     this.stars = stars()
     this.scene.add(this.stars, this.earth.group, this.sats.group)
@@ -65,11 +66,9 @@ export class Stage {
   }
 
   private get tall() { return this.w / this.h < 0.8 }
-  private get disc() { return this.tall ? this.w * 0.37 : Math.min(this.h * 0.3, this.w * 0.3) }
 
-  private pose(s: Stop | 'disc'): View {
+  private pose(s: Stop): View {
     const tall = this.tall
-    if (s === 'disc') return { lat: 22, lon: -84, alt: Math.log(altForDisc(this.disc, this.h, FOV)), pitch: 0, shift: 0 }
     if (s === 'orbit') return { lat: 27, lon: -84, alt: Math.log(tall ? 1.3 : 0.95), pitch: 53, shift: tall ? 0.3 : 0.4 }
     if (s === 'storm') return { lat: tall ? 28 : 29, lon: tall ? -83.5 : -82.5, alt: Math.log(tall ? 1.05 : 0.72), pitch: 20, shift: 0.03 }
     if (s === 'state') return { lat: 35.2, lon: -79.9, alt: Math.log(tall ? 0.56 : Math.max(0.2, (0.172 * this.h) / this.w / 0.63)), pitch: 8, shift: 0.02 }
@@ -79,11 +78,15 @@ export class Stage {
   async load(withIntro: boolean) {
     const jobs: Promise<unknown>[] = [this.earth.loadGlobe(this.w * this.dpr > 1100)]
     if (withIntro) {
-      this.intro = new Intro()
-      jobs.push(this.intro.load(BASE, new THREE.TextureLoader()))
+      this.intro = new Intro(this.tall)
+      jobs.push(this.intro.load(BASE, this.pics))
     }
     await Promise.all(jobs)
-    this.intro?.warm(this.r)
+    if (this.intro) {
+      this.draw(0) // the Earth's own pictures go up now too: the last cut lands on it
+      this.intro.warm(this.r)
+      this.draw(0)
+    }
     this.earth.loadCounties().catch(() => {})
   }
 
@@ -103,31 +106,26 @@ export class Stage {
     this.draw(this.held)
   }
 
-  /** The opening: about five seconds, never more than three picture changes a second. */
+  /** The opening: eight hard cuts in under two seconds, and the ninth is the live Earth. */
   open(done: () => void) {
     const it = this.intro
     if (!it) return done()
-    Object.assign(this.view, this.pose('disc'))
-    const end = () => {
-      it.dispose()
-      this.intro = null
-    }
-    const tl = gsap.timeline()
+    const tl = gsap.timeline({ paused: true })
     this.move = tl
-    const n = SHOTS.length
-    tl.to(it.play, { at: 0, duration: 0.6, ease: 'power2.out' })
-    for (let i = 1; i < n; i++) tl.to(it.play, { at: i, duration: 0.31, ease: 'power1.inOut' }, i === 1 ? '+=0.35' : `+=${Math.max(0.05, 0.13 - i * 0.012)}`)
-    tl.to(it.play, { out: 1, duration: 0.9, ease: 'power1.inOut' }, '+=0.12')
-    tl.add(end)
-    tl.to(this.view, { ...this.pose('orbit'), duration: 2.4, ease: 'power3.inOut' }, '-=0.35')
-    tl.add(done, '-=1.25')
     this.skip = () => {
+      if (!this.intro) return
       tl.kill()
-      if (this.intro) end()
-      gsap.to(this.view, { ...this.pose('orbit'), duration: 1.1, ease: 'power3.out' })
+      this.intro = null
+      it.dispose()
       done()
     }
-    return tl
+    let at = 0
+    SHOTS.forEach(([, hold], i) => {
+      tl.set(it, { at: i }, at)
+      at += hold
+    })
+    tl.call(() => this.skip(), [], at)
+    requestAnimationFrame(() => requestAnimationFrame(() => tl.play())) // once the first shot is on screen
   }
   skip: () => void = () => {}
 
@@ -211,8 +209,10 @@ export class Stage {
   private frame = () => {
     if (!this.seen || document.hidden) return
     const k = 0.045
-    this.ptr.x += (this.ptr.tx - this.ptr.x) * k
-    this.ptr.y += (this.ptr.ty - this.ptr.y) * k
+    if (!this.intro) {
+      this.ptr.x += (this.ptr.tx - this.ptr.x) * k
+      this.ptr.y += (this.ptr.ty - this.ptr.y) * k
+    }
     this.spin.v += (this.spin.to - this.spin.v) * 0.1
     this.draw((performance.now() - this.t0) / 1000)
   }
@@ -226,24 +226,24 @@ export class Stage {
     this.earth.update(t, view.alt, this.cam)
     this.sats.update(t, view.alt)
     this.stars.position.copy(this.cam.position)
-    const near = this.stop === 'state' && !this.intro
+    const near = this.stop === 'state'
     const lm = this.earth.counties.material as THREE.LineBasicMaterial
     const lineTo = this.earth.clear.value > 0.4 && view.alt > -3.6 ? 0.7 : 0
     lm.opacity += (lineTo - lm.opacity) * (this.live ? 0.08 : 1)
     this.earth.counties.visible = lm.opacity > 0.01
 
     this.r.clear()
+    if (this.intro?.ready) {
+      this.intro.update(t, w, h, this.r.getPixelRatio(), this.cam)
+      this.r.render(this.intro.scene, this.intro.cam)
+      return
+    }
     const f = this.valley.ready ? this.valley.fade.value : 0
     if (f < 1) this.r.render(this.scene, this.cam)
     if (f > 0) {
       this.valley.update(t, w, h, Math.exp(view.alt) * 6371, this.ptr.x, this.ptr.y, this.spin.v * 1.2)
       this.r.clearDepth()
       this.r.render(this.valley.scene, this.valley.cam)
-    }
-    if (this.intro) {
-      this.intro.update(t, w, h, this.r.getPixelRatio(), this.disc)
-      this.r.clearDepth()
-      this.r.render(this.intro.scene, this.intro.cam)
     }
     const show = near && Math.abs(view.alt - this.pose('state').alt) < 0.5
     const kept: number[][] = []

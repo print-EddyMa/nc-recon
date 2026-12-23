@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { ll, NOISE, patch } from './geo'
+import type { Pictures } from './pictures'
 
 /** Earth on 26 September 2024 (NOAA-20), with closer views nested over western North Carolina. */
 const NEST: { n: string; box: [number, number, number, number]; on: [number, number]; off: [number, number]; lift: number; clear?: true }[] = [
@@ -55,17 +56,14 @@ export class Earth {
   clear = { value: 0 }
   counties: THREE.LineSegments
   private layers: { mat: THREE.ShaderMaterial; mesh: THREE.Mesh; d: (typeof NEST)[number] }[] = []
-  private loader: THREE.TextureLoader
+  private pics: Pictures
   private base: string
   private globe: THREE.ShaderMaterial
   private glow: THREE.ShaderMaterial
 
-  private aniso: number
-
-  constructor(base: string, loader: THREE.TextureLoader, aniso: number) {
-    this.aniso = aniso
+  constructor(base: string, pics: Pictures) {
     this.base = base
-    this.loader = loader
+    this.pics = pics
     const mat = (edge: number, lift: number) =>
       new THREE.ShaderMaterial({
         vertexShader: VERT,
@@ -114,15 +112,7 @@ export class Earth {
     this.group.add(this.counties)
   }
 
-  private tex(n: string) {
-    return new Promise<THREE.Texture>((ok, no) =>
-      this.loader.load(`${this.base}${n}.webp`, (t) => {
-        t.colorSpace = THREE.NoColorSpace // graded by eye in the shader, shown as is
-        t.anisotropy = this.aniso
-        ok(t)
-      }, undefined, no),
-    )
-  }
+  private tex(n: string) { return this.pics.get(`${this.base}${n}.webp`) }
 
   async loadGlobe(big: boolean) {
     this.globe.uniforms.map.value = await this.tex('globe_s')

@@ -44,11 +44,10 @@ function settle() {
   const hidden = root.dataset.intro === 'on'
   clearTimeout((window as { ncrLate?: number }).ncrLate)
   delete root.dataset.intro
-  $('#skip')?.remove()
   if (calm || !hidden) return
-  const o = { duration: 1.3, ease: [0.2, 0.7, 0.2, 1] as const }
+  const o = { duration: 0.9, ease: [0.2, 0.7, 0.2, 1] as const }
   animate('.hero h1', { opacity: [0, 1], y: [26, 0], filter: ['blur(10px)', 'blur(0px)'] }, o)
-  animate('.hero .sub, .hero .cta', { opacity: [0, 1], y: [14, 0] }, { ...o, delay: 0.35 })
+  animate('.hero .sub, .hero .cta', { opacity: [0, 1], y: [14, 0] }, { ...o, delay: 0.15 })
   animate('.depth', { opacity: [0, 1] }, { ...o, delay: 0.7 })
 }
 
@@ -81,10 +80,8 @@ async function hero() {
     else stage.start(play)
     root.dataset.stage = 'on'
     if (!play) return settle()
-    const skip = $<HTMLButtonElement>('#skip')!
-    skip.hidden = false
-    skip.addEventListener('click', () => stage!.skip())
-    addEventListener('keydown', (e) => { if (e.key === 'Escape' && !settled) stage!.skip() })
+    // under two seconds, and any tap or key goes straight to the page
+    for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => stage!.skip(), { once: true })
     stage.open(settle)
   } catch {
     // no WebGL, or a file missing: the still picture and the text are the page
