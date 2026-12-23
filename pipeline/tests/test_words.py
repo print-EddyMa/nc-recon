@@ -32,3 +32,15 @@ def test_dates_and_times():
     assert words.dates("2024-10-06") == "Oct 6, 2024"
     assert words.dates(None) == "date unknown"
     assert words.when("2026-12-23T23:32:48Z") == "Dec 23, 2026, 6:32 PM ET"
+
+
+def test_every_run_warning_reads_as_a_sentence_or_not_at_all():
+    out = [words.warning(w) for w in (
+        "USACE NSI unavailable (404 from https://x): no occupancy/foundation data; flood depth (E5) unavailable",
+        "pre/post images misaligned (residual 1.38 px > 1 px): change signal (E2) switched off",
+        "flood model (M2): 970 of 974 buildings scored", "flood model (M2): 974 of 974 buildings scored",
+        "flood model (M2) unavailable: weights not found (/x/y.npz)",
+        "flood depth (E5) from 1 published crest(s): NCEM", "NCEM peak stage: Ivy River (NCEM): vertical datum")]
+    assert out[3] is None and out[5] is None and out[6] is None
+    for t in filter(None, out):
+        assert not re.search(r"\b[EM][1-9]\b|https?:|\.npz|NSI", t), t

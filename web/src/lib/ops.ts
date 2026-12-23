@@ -108,7 +108,7 @@ export interface OpsRunProps {
   expected_counts_80pct: Record<FemaClass, [number, number]>;
   n_structures: number;
   n_needs_review: number;
-  not_assessed: { total: number; residential: number };
+  not_assessed: { total: number; residential: number; inventory?: "read" | "unavailable" };
   calibration: Record<string, string | number>;
   warnings: string[];
   provenance: Record<string, unknown>;

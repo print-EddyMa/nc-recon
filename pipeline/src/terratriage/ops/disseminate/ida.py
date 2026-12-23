@@ -194,12 +194,14 @@ def build(area: str, out_dir: str | None = None) -> dict[str, Any]:
     # ---- spreadsheet ----
     ia_cols = list(FEMA_IA_FIELDS) + ["ncr_id", "ncr_access", "ncr_assessment_type", "ncr_probability",
                                       "ncr_needs_review", "ncr_usng_10m", "ncr_lat", "ncr_lon"]
+    no_inventory = (fc["properties"].get("not_assessed") or {}).get("inventory") == "unavailable"
     summary_rows: list[list[Any]] = [["Homes assessed (residential structures)", len(ia), "count"]]
     for lv in LEVELS:
         summary_rows.append([f"Homes {FEMA_LABEL.get(lv if lv != 'unaffected' else 'no_damage')}", lvl_total[lv],
                              "most likely level from imagery"])
-    summary_rows.append(["Homes in the inventory but not assessed", lvl_total["not_assessed"],
-                         "no footprint seen in the imagery: unknown, not undamaged"])
+    summary_rows.append(["Homes in the inventory but not assessed", "unknown" if no_inventory else lvl_total["not_assessed"],
+                         "the federal building inventory was not available for this run" if no_inventory
+                         else "no footprint seen in the imagery: unknown, not undamaged"])
     for c in ("destroyed", "major", "minor", "affected"):
         summary_rows.append([f"Expected homes {FEMA_LABEL[c]} (sum of probabilities)", round(expected[c]),
                              "use as the central estimate"])

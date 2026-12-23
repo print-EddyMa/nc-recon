@@ -486,7 +486,9 @@ def run_area(area: str, *, limit: int | None = None, night: bool = True,
     expected = np.zeros(len(FEMA))
     n_review = 0
     assessed_probs = []
-    n_unassessed = {"total": 0, "residential": 0}
+    n_unassessed = {"total": 0, "residential": 0,
+                    # without the inventory nobody knows what the outlines missed: unknown, never none
+                    "inventory": "unavailable" if nsi_prov.get("status") == "unavailable" else "read"}
     for f in feats:
         p = f["properties"]
         if p["damage_level"] is None:

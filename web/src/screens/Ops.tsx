@@ -1567,6 +1567,9 @@ function AreaOverview({
           </table>
           <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-ink-dim">
             <li>The real uncertainty is wider than these ranges: verify on the ground.</li>
+            {p.not_assessed.inventory === "unavailable" && (
+              <li>The federal building inventory was not available, so buildings missed here are not counted.</li>
+            )}
             {p.not_assessed.total > 0 && (
               <li>
                 {n0(p.not_assessed.total)} known buildings ({n0(p.not_assessed.residential)} homes) have no outline and were not read.

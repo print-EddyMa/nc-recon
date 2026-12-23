@@ -243,6 +243,7 @@ def _gather(area: str, out_dir: str | None = None) -> tuple[list[dict], dict[str
 
     mtimes = tuple((f, os.path.getmtime(os.path.join(out, f))) for f in files)
     meta = {"area": area, "run_id": run_id, "where": where, "n_features": len(fc.get("features") or []),
+            "no_inventory": (P.get("not_assessed") or {}).get("inventory") == "unavailable",
             "fingerprint": (run_id, mtimes)}
     return L.items, L.by_key, meta
 
@@ -430,7 +431,10 @@ def _write_rules(K: dict[str, dict], meta: dict) -> list[dict]:
                       "structures likely Destroyed or Major, then work outward.", "evidence": ids("severe")})
 
     bits, keys = [], []
-    if "not_assessed" in K and v("not_assessed"):
+    if meta.get("no_inventory"):
+        bits.append("The federal building inventory was not available, so how many buildings were missed is unknown.")
+        keys.append("assessed")
+    elif "not_assessed" in K and v("not_assessed"):
         s = f"{_n(v('not_assessed'))} structures"
         if "not_assessed_res" in K:
             s += f" ({_n(v('not_assessed_res'))} homes"

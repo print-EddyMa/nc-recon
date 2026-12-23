@@ -156,7 +156,7 @@ ul{{font:12px system-ui,sans-serif;padding-left:18px}}
     txt = [f"SITUATION BRIEF {name.upper()} {now}", DISCLAIMER,
            html.unescape(bluf.replace("<b>", "").replace("</b>", "")),
            "LEVELS (expected, 80% range): " + "; ".join(f"{FEMA_LABEL[c]} {round(ec[c])} ({' to '.join(map(str, rng.get(c, [])))})" for c in FEMA),
-           f"NEEDS REVIEW: {P['n_needs_review']}  NOT ASSESSED: {P['not_assessed']['total']}",
+           f"NEEDS REVIEW: {P['n_needs_review']}  NOT ASSESSED: {'unknown' if P['not_assessed'].get('inventory') == 'unavailable' else P['not_assessed']['total']}",
            f"REFERENCE {P['run_id']}"]
     with open(os.path.join(d, f"{area}_brief.txt"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(txt) + "\n")

@@ -91,7 +91,20 @@ def warning(w: str) -> str | None:
         return f"Building outlines date from {m.group(1)}. Newer buildings may be missing."
     if w.startswith("CNN uncalibrated"):
         return "Probabilities are not yet calibrated on local records, so real uncertainty is wider than the ranges."
-    if w.startswith("hazard footprint") or "no NCEM peak-stage layer" in w:
+    if w.startswith("USACE NSI unavailable"):
+        return ("The federal building inventory was not available. People are estimated from building outlines, and "
+                "buildings without an outline are not counted.")
+    if w.startswith("pre/post images misaligned"):
+        return "The two photos do not line up well enough to compare pixel by pixel, so that check was off."
+    m = re.match(r"flood model \(M2\): (\d+) of (\d+) buildings scored", w)
+    if m:
+        return None if m.group(1) == m.group(2) else (
+            f"The flood model could read {int(m.group(1)):,} of {int(m.group(2)):,} buildings. The rest used the "
+            "general photo classifier.")
+    if w.startswith("flood model (M2) unavailable"):
+        return "The flood model was not available, so the general photo classifier was used."
+    if re.match(r"hazard footprint|flood depth \(E5\)|NCEM peak stage|lidar ground change \(E6\)", w) or (
+            "no NCEM peak-stage layer" in w):
         return None
     return w
 
