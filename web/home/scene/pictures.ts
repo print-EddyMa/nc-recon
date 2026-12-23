@@ -51,11 +51,15 @@ export class Pictures {
     this.r.initTexture(t)
   }
 
-  async get(url: string) {
+  async get(url: string, shrinks = true) {
     const fast = await this.fast
     const t = fast ? new THREE.Texture() : await new THREE.TextureLoader().loadAsync(url)
     t.colorSpace = THREE.NoColorSpace // graded by eye in the shaders, shown as is
-    t.anisotropy = this.aniso
+    t.anisotropy = shrinks ? this.aniso : 1
+    if (!shrinks) { // shown at about its own size: no smaller copies needed
+      t.generateMipmaps = false
+      t.minFilter = THREE.LinearFilter
+    }
     if (!fast) {
       this.r.initTexture(t)
       return t

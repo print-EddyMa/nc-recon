@@ -79,13 +79,34 @@ button { font: inherit; color: inherit }
 .live-head p { display: flex; align-items: center; gap: 10px; color: var(--ink-2); font-size: 15.5px }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--signal); animation: pulse 2.2s infinite }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255,90,31,.5) } 75%, 100% { box-shadow: 0 0 0 11px rgba(255,90,31,0) } }
-.reports { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 34px }
-.chip { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 16px; border-radius: 12px; border: 1px solid var(--rule); background: #FFFDF7; font-size: 15.5px }
-.chip i { width: 9px; height: 9px; border-radius: 50%; flex: none }
-.chip b { font-weight: 580 }
-.chip span { color: var(--ink-2) }
-.chip:hover { border-color: var(--ink) }
-.marquee { --gap: 22px; display: flex; gap: var(--gap); margin-top: 42px; overflow: hidden }
+.log { --flood: #2A5FC4; --wind: #B0701A; --tornado: #C23B22; --other: #6B6558; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 34px clamp(34px, 5vw, 84px); margin-top: clamp(30px, 3.4vw, 50px); align-items: start }
+.log svg { display: block; width: 100%; height: auto; overflow: visible }
+.log path { fill: #EAE4D5; stroke: var(--paper); stroke-width: 1.6; stroke-linejoin: round; transition: fill-opacity .15s }
+.log .hit { cursor: pointer; fill-opacity: .42 }
+.log .flood { fill: var(--flood) } .log .wind { fill: var(--wind) } .log .tornado { fill: var(--tornado) } .log .other { fill: var(--other) }
+.log .hit[data-over] { fill-opacity: .7 } .log .hit[data-on] { fill-opacity: 1 }
+.ping { fill: #fff; stroke: var(--ink); stroke-width: 3; pointer-events: none }
+.said { margin-top: 26px; min-height: 214px }
+.said blockquote { margin: 0; max-width: 27em; font: 360 clamp(21px, 1.75vw, 27px)/1.3 var(--serif); letter-spacing: -.012em; text-wrap: pretty }
+.said p { margin: 12px 0 20px; font-size: 15px; color: var(--ink-2) }
+.said .btn { background: var(--ink); color: var(--cream) }
+.kinds { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-left: -2px }
+.kinds button { min-height: 44px; padding: 0 2px; border: 0; background: none; font: 520 15.5px/1 var(--sans); color: var(--ink-2); cursor: pointer; border-bottom: 2px solid transparent }
+.kinds button span { font-weight: 420; font-variant-numeric: tabular-nums; margin-left: 2px }
+.kinds button:hover { color: var(--ink) }
+.kinds [aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink) }
+.kinds .flood[aria-pressed="true"] { border-bottom-color: var(--flood) } .kinds .wind[aria-pressed="true"] { border-bottom-color: var(--wind) } .kinds .tornado[aria-pressed="true"] { border-bottom-color: var(--tornado) }
+.log table { width: 100%; border-collapse: collapse; font-size: 16px; margin-top: 6px }
+.log th { padding: 12px 10px 9px 0; text-align: left; font: 460 13.5px/1 var(--sans); color: var(--ink-2) }
+.log td { padding: 0 10px 0 0; height: 46px; border-top: 1px solid transparent; white-space: nowrap }
+.log tr[data-new] td { border-top-color: var(--rule) }
+.log th:first-child, .log td:first-child { width: 74px; padding-left: 10px } .log td:first-child { color: var(--ink-2) }
+.log th:last-child, .log td:last-child { text-align: right; width: 72px; font-variant-numeric: tabular-nums }
+.log tbody tr { cursor: pointer } .log tbody tr[data-over] td { background: #F0EBDE } .log tbody tr[data-on] td { background: #E9E2D1 }
+.log td button { min-height: 44px; padding: 0; border: 0; background: none; font: 600 16px/1 var(--sans); color: inherit; cursor: pointer }
+.hid { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.more { min-height: 44px; margin-top: 8px; padding: 0 10px; border: 0; background: none; font: 520 15.5px/1 var(--sans); color: var(--ink); cursor: pointer; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px }
+.marquee { --gap: 22px; display: flex; gap: var(--gap); margin-top: clamp(44px, 5vw, 72px); overflow: hidden }
 .marquee-row { display: flex; flex: none; gap: var(--gap); padding: 6px 0; animation: drift var(--drift) linear infinite }
 .marquee:hover .marquee-row, .marquee:focus-within .marquee-row { animation-play-state: paused }
 @keyframes drift { to { transform: translateX(calc(-100% - var(--gap))) } }
@@ -111,16 +132,6 @@ button { font: inherit; color: inherit }
 .world h2 { font-size: clamp(52px, 6.6vw, 108px) }
 .world p { margin-top: 16px; max-width: 21em; font-size: 18px; line-height: 1.42; color: #F1E9D8 }
 .world video { margin-top: auto; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; object-position: left top; border-radius: 12px; box-shadow: 0 24px 60px rgba(0,0,0,.45), 0 0 0 1px rgba(251,243,226,.22) }
-
-/* ---- the network ---- */
-.reads { background: radial-gradient(120% 90% at 40% 60%, #0C3FA0 0%, #082A74 42%, #06184A 100%); color: var(--cream); padding: clamp(64px, 8vw, 120px) var(--pad) clamp(48px, 6vw, 90px) }
-.leaf { position: relative; margin-top: clamp(20px, 3vw, 44px); height: clamp(420px, 46vw, 680px) }
-#veins, #veins canvas { position: absolute; inset: 0; width: 100%; height: 100% }
-.leaf ol { position: absolute; top: 0; bottom: 0; left: 87.4%; right: 0; pointer-events: none }
-.leaf li { position: absolute; left: 0; translate: 0 -50%; line-height: 1.15; white-space: nowrap; color: #C9DBF7; font-size: 15.5px }
-.leaf li:nth-child(1) { top: 12% } .leaf li:nth-child(2) { top: 31% } .leaf li:nth-child(3) { top: 50% } .leaf li:nth-child(4) { top: 69% } .leaf li:nth-child(5) { top: 88% }
-.leaf b { display: block; font: 340 clamp(24px, 2.4vw, 38px)/1.05 var(--serif); letter-spacing: -.02em; color: var(--cream) }
-.leaf .top1 { color: var(--cream) } .leaf .top1 b { font-size: clamp(38px, 4.4vw, 68px) }
 
 /* ---- the records ---- */
 .count { position: relative; height: min(100vh, 940px); min-height: 620px; background: var(--night); color: var(--cream); display: grid; place-items: center; overflow: hidden }
@@ -168,15 +179,13 @@ footer { background: #000; color: var(--cream) }
   .hero { min-height: 560px }
   .pin b { font-size: 13px; padding: 7px 10px }
   .pin::before, .pin::after { left: -5px; top: -5px; width: 10px; height: 10px }
-  .chip { flex-wrap: wrap; column-gap: 10px; row-gap: 0; font-size: 15px }
-  .reports .chip:nth-child(n+5) { display: none }
   .story { width: 262px }
   .count { min-height: 560px; height: 620px }
   .count p { font-size: 16.5px; max-width: 17em }
-  .leaf { height: 720px }
-  .leaf ol { left: 0; right: 0; top: 91.5%; bottom: auto; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) }
-  .leaf li, .leaf li:nth-child(n) { position: static; translate: none; text-align: center; font-size: 12.5px }
-  .leaf li b { font-size: 22px } .leaf .top1 b { font-size: 30px }
+  .log { grid-template-columns: minmax(0, 1fr) }
+  .said { min-height: 0 }
+  .log td, .log th { padding-right: 8px }
+  .log th:first-child, .log td:first-child { width: 62px; padding-left: 6px } .log th:last-child, .log td:last-child { width: 58px }
   .flow { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 62px }
   .flow ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px }
   .flow li { padding: 10px 12px; font-size: 14.5px }

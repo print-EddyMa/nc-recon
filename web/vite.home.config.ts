@@ -9,14 +9,7 @@ export default defineConfig({
   root: `${here}home`,
   base: '/',
   publicDir: false,
-  plugins: [
-    react(),
-    {
-      name: 'p5-quiet',
-      enforce: 'pre',
-      resolveId: (id) => (/\/fes-[\w-]+\.js$/.test(id) ? `${here}home/p5-quiet.js` : null),
-    },
-  ],
+  plugins: [react()],
   build: {
     outDir: `${here}dist-home`,
     emptyOutDir: false,

@@ -2,7 +2,8 @@ import { createRef, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { motion } from 'motion/react'
 import { AnimatedBeam, Marquee } from './magic'
-import { ago, COLOR, day, handoff, safe, WORD, type Feed, type News } from './feed'
+import { Reports } from './reports'
+import { ago, COLOR, day, safe, WORD, type Feed, type News } from './feed'
 
 function Story({ n }: { n: News }) {
   const href = safe(n.url)
@@ -34,17 +35,7 @@ function Live({ feed }: { feed: Feed }) {
         <h2 id="live-h">Happening in North Carolina</h2>
         <p><i className="dot" aria-hidden="true" />{feed.generated_utc ? ago(feed.generated_utc) : 'live'}</p>
       </div>
-      {reports.length > 0 && (
-        <div className="wrap reports" role="group" aria-label="National Weather Service storm reports: pick one to assess it">
-          {reports.map((r) => (
-            <motion.a key={r.title + r.date} className="chip" href="/app/" title="Assess this" onClick={() => handoff(r)} whileTap={{ scale: 0.97 }}>
-              <i style={{ background: COLOR[r.hazard] ?? '#8A867C' }} />
-              <b>{r.title}</b>
-              <span>{day(r.date)} · {r.count} report{r.count > 1 ? 's' : ''}</span>
-            </motion.a>
-          ))}
-        </div>
-      )}
+      {reports.length > 0 && <Reports reports={reports} />}
       {news.length > 0 && (
         <Marquee seconds={Math.max(40, news.length * 8)} label="News about storms and damage in North Carolina">
           {news.map((n) => <Story key={n.url} n={n} />)}

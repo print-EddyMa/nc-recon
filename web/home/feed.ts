@@ -1,4 +1,4 @@
-export interface Report { kind: string; hazard: string; county: string; count: number; title: string; date: string; lon: number; lat: number }
+export interface Report { kind: string; hazard: string; county: string; count: number; title: string; date: string; lon: number; lat: number; remark?: string }
 export interface News { hazard: string; title: string; outlet: string; url: string; date: string; image: string | null }
 export interface Feed { generated_utc: string | null; reports: Report[]; news: News[] }
 
@@ -11,10 +11,22 @@ export function ago(iso: string) {
   const s = (Date.now() - Date.parse(iso)) / 1000
   return s < 90 ? 'updated just now' : s < 3600 ? `updated ${Math.round(s / 60)} min ago` : `updated ${Math.round(s / 3600)} h ago`
 }
+/** the Weather Service's own words; a report cut short upstream ends at its last full sentence */
+export function words(r: Report) {
+  const t = (r.remark ?? '').replace(/\s+/g, ' ').trim()
+  if (!t || /[.!?]$/.test(t)) return t
+  const i = Math.max(t.lastIndexOf('. '), t.lastIndexOf('! '))
+  return i > 20 ? t.slice(0, i + 1) : t.length < 200 ? t : ''
+}
+/** what happened, without the county: "Flash flooding" */
+export const what = (r: Report) => r.title.replace(/ in .* County$/, '')
 /** the app opens its form with this event filled in */
 export function handoff(r: Report) {
   try { sessionStorage.setItem('ncr:assess', JSON.stringify(r)) } catch { /* private window */ }
 }
+
+/** the headline has to say North Carolina, and be about now, not an old storm */
+const here = (n: News) => /\bNorth Carolina|\bN\.?C\b|\b[WE]NC\b|\bCarolinas\b/i.test(n.title) && !/\b(remains|remnants|anniversary|years? (ago|after|later))\b/i.test(n.title)
 
 /** Storm reports and news, refreshed every 10 minutes; nothing shows while the server is off. */
 export function watch(show: (f: Feed) => void) {
@@ -26,8 +38,8 @@ export function watch(show: (f: Feed) => void) {
       if (!d.generated_utc && tries < 6) { setTimeout(() => pull(tries + 1), 8000); return }
       const f: Feed = {
         generated_utc: d.generated_utc,
-        reports: (d.reports ?? []).filter((x: Report) => Date.now() - Date.parse(x.date) < 21 * 864e5).slice(0, 6),
-        news: (d.news ?? []).slice(0, 12),
+        reports: (d.reports ?? []).filter((x: Report) => Date.now() - Date.parse(x.date) < 21 * 864e5),
+        news: (d.news ?? []).filter(here).slice(0, 12),
       }
       if (f.reports.length || f.news.length) show(f)
     } catch { /* offline: the section stays hidden */ }

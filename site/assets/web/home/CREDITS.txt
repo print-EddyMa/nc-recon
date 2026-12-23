@@ -3,14 +3,23 @@ Every picture was cropped and re-coloured for this page. NASA, NOAA, USGS and th
 other agencies named here do not endorse NC Recon.
 
 Opening, in order (each picture was also bent so its edge follows one shared curve)
-  The 70 m antenna at Goldstone, California (PIA10953). NASA/JPL. https://images.nasa.gov/details/PIA10953
-  Saturn from the north (PIA20507). NASA/JPL-Caltech/Space Science Institute. https://images.nasa.gov/details/PIA20507
+  Earth past the edge of the Moon, from Orion on Artemis II, 6 April 2026 (art002e009287). NASA. https://images.nasa.gov/details/art002e009287
+  Total solar eclipse, 21 August 2017 (AFRC2017-0233-007). NASA/Carla Thomas. https://images.nasa.gov/details/AFRC2017-0233-007
   Star trails from the International Space Station (iss073e0427643). NASA. https://images.nasa.gov/details/iss073e0427643
+  Dogbane beetle, Chrysochus auratus. USGS Native Bee Inventory and Monitoring Laboratory. Public domain.
+  https://commons.wikimedia.org/wiki/File:Chrysochus_auratus,_unknown,_face_2012-07-24-14.25_(8071054438).jpg
   The Sun at 304 angstroms. Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams. https://sdo.gsfc.nasa.gov/
-  Jupiter's south pole (PIA21381). NASA/JPL-Caltech/SwRI/MSSS, processed by Roman Tkachenko. https://images.nasa.gov/details/PIA21381
+  Venus by radar, simulated color (S91-50688). NASA/JPL. https://images.nasa.gov/details/S91-50688
+  Io (PIA02308). NASA/JPL/University of Arizona. https://photojournal.jpl.nasa.gov/catalog/PIA02308
   The Richat Structure (iss075e0275000). NASA. https://images.nasa.gov/details/iss075e0275000
-  The Moon in front of the Sun, from Orion on Artemis II, 6 April 2026 (art002e016318). NASA. https://images.nasa.gov/details/art002e016318
+  The 70 m antenna at Goldstone, California (PIA26716). NASA/JPL-Caltech. https://images.nasa.gov/details/PIA26716
+  Pluto. NASA/Johns Hopkins University Applied Physics Laboratory/Southwest Research Institute/Alex Parker.
+  https://commons.wikimedia.org/wiki/File:Pluto_in_True_Color_-_High-Res.jpg
+  Jupiter (PIA22946). Enhanced image by Kevin M. Gill, CC BY (https://creativecommons.org/licenses/by/4.0/), based on images
+  provided courtesy of NASA/JPL-Caltech/SwRI/MSSS; cropped, bent and re-coloured here. https://photojournal.jpl.nasa.gov/catalog/PIA22946
+  Enceladus, false color (PIA06254). NASA/JPL/Space Science Institute. https://photojournal.jpl.nasa.gov/catalog/PIA06254
   Hurricane Lane from the International Space Station, 21 August 2018 (iss056e150297). NASA. https://images.nasa.gov/details/iss056e150297
+  Earth at night with an aurora, from the International Space Station (iss058e005282). NASA. https://images.nasa.gov/details/iss058e005282
 
 Earth, storm and state
   Earth and Hurricane Helene, 26 September 2024; the Southeast on clear days, 5 and 18 October 2024:
@@ -29,13 +38,9 @@ Before, during, after
   Tulip tree, from F. A. Michaux, The North American Sylva. Public domain.
   https://commons.wikimedia.org/wiki/File:NAS-061_Liriodendron_tulipifera.png
 
-Network
-  Before and after pictures: NC OneMap. The five numbers are the model's own output for that building.
-  The leaf is a drawing, not the model's wiring.
-
 Records
   16,933,535 FEMA and CAL FIRE damage records (OpenFEMA flood claims, housing-assistance inspections, geocoded damage assessments; CAL FIRE DINS).
 
 Software and type
-  three.js, GSAP, p5.js, Motion; Marquee and Animated Beam after Magic UI (MIT).
+  three.js, GSAP, Motion; Marquee and Animated Beam after Magic UI (MIT).
   Source Serif 4 and Archivo, SIL Open Font License 1.1.

@@ -14,7 +14,7 @@ function pinUp(f: Feed) {
   const box = $('#pins')!
   box.textContent = ''
   pins.length = 0
-  for (const r of f.reports) {
+  for (const r of f.reports.slice(0, 6)) {
     if (!Number.isFinite(r.lon) || !Number.isFinite(r.lat)) continue
     const a = document.createElement('a')
     a.className = 'pin'
@@ -117,10 +117,6 @@ function near(el: Element | null, f: () => Promise<unknown>) {
   }, { rootMargin: '900px' })
   io.observe(el)
 }
-near($('#veins'), async () => {
-  const m = await import('./veins')
-  m.veins($<HTMLElement>('#veins')!, ['/assets/web/chip_pre.jpg', '/assets/web/chip_post.jpg'], [0, 0, 0.026, 0.215, 0.759], calm)
-})
 near($('#records'), async () => {
   const m = await import('./records')
   m.records($<HTMLCanvasElement>('#records')!, calm)

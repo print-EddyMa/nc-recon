@@ -3,8 +3,8 @@
 Reads site/assets/src_home/ (git-ignored; every source and its credit is in
 site/assets/web/home/CREDITS.txt) and writes site/assets/web/home/.
 
-arc*_*.webp   opening shots, each bent so its own edge lies on the hero's horizon: the page
-              cuts from one to the next and the line never moves (arcs_ is for tall screens)
+in_*_*.webp   opening shots, unrolled round the horizon so the page can spin through them
+              (l, m: wide screens; s: tall ones)
 globe/z*.webp the Earth on 26 Sep 2024 and nested views down to the valley
 panel_*.webp  the three macro panels
 """
@@ -51,57 +51,80 @@ def grain(im, amt=9, seed=1, size=1.0):
     return Image.fromarray(np.clip(a + g[..., None] * amt / 20 * (0.35 + a / 255), 0, 255).astype(np.uint8))
 
 
-# The opening's frame, in units of the Earth's radius as the hero shows it: the horizon is
-# the circle of radius 1 round (0, 0), and web/home/scene/intro.ts reads the same numbers.
-FX, FY0, FY1 = 1.06, .5, 1.6
+# The opening's pictures are unrolled round the horizon: across is the angle from straight up,
+# down is the distance from the Earth's centre, and distance 1 is the horizon the hero ends on.
+# web/home/scene/intro.ts reads the same numbers. (degrees each way, inner, outer, px per radius)
+B0, B1 = .5, 1.7
+SIZES = {"l": (70, 1700, 90), "m": (70, 1100, 80), "s": (40, 1000, 80)}
 
 
-def arc(im, cx, cy, r, rot=0, k=1.0, kr=None, ry=None, tilt=0, fill=None, wide=True):
-    """Bend a picture so its own edge (a circle, or an ellipse with ry and tilt) lies on the
-    horizon. rot: which way in the source is up. k, kr: how much of the source fits along
-    and across the edge. Past the source it is `fill`, else mirrored."""
-    px, x1 = (1000, FX) if wide else (800, .5)
+def unroll(im, size, cx, cy, r, rot=0, k=1.0, kr=None, ry=None, sky=None):
+    """rot: which way in the source is up. k, kr: how much of the source fits along and
+    across the edge. ry: the edge is an ellipse. sky: past the source it is black, else mirrored."""
+    a, px, _ = SIZES[size]
     kr = kr or k
-    w, h_ = int(2 * x1 * px), int((FY1 - FY0) * px)
-    x, y = np.meshgrid((np.arange(w) + .5) / px - x1, FY1 - (np.arange(h_) + .5) / px)
-    p, q = np.arctan2(x, y) * k + np.radians(rot), 1 + (np.hypot(x, y) - 1) * kr
-    u, v = q * np.sin(p) * r, -q * np.cos(p) * (ry or r)
-    t = np.radians(tilt)
-    sx, sy = cx + u * np.cos(t) - v * np.sin(t), cy + u * np.sin(t) + v * np.cos(t)
+    w, h_ = int(2 * np.radians(a) * px), int((B1 - B0) * px)
+    ph, b = np.meshgrid(np.radians(((np.arange(w) + .5) / w - .5) * 2 * a), B1 - (np.arange(h_) + .5) / px)
+    p, q = ph * k + np.radians(rot), 1 + (b - 1) * kr
+    sx, sy = cx + q * np.sin(p) * r, cy - q * np.cos(p) * (ry or r)
     s = r * max(k, kr) / px
-    if s > 1:                       # shrinking: smooth first
-        im = im.filter(ImageFilter.GaussianBlur(s * .45))
-    a = np.asarray(im, np.float32)
-    hh, ww = a.shape[:2]
+    if s > 1.3:                     # shrinking: halve it first, then sample
+        f = int(round(s))
+        im, sx, sy = im.reduce(f), sx / f - .5, sy / f - .5
+    a_ = np.asarray(im, np.float32)
+    hh, ww = a_.shape[:2]
     out = (sx < 0) | (sx > ww - 1) | (sy < 0) | (sy > hh - 1)
     mir = lambda c, n: np.where(np.abs(c) > n - 1, 2 * (n - 1) - np.abs(c), np.abs(c)).clip(0, n - 1.001)
     sx, sy = mir(sx, ww), mir(sy, hh)
     i, j = sx.astype(int), sy.astype(int)
     fx, fy = (sx - i)[..., None], (sy - j)[..., None]
-    o = (a[j, i] * (1 - fx) + a[j, i + 1] * fx) * (1 - fy) + (a[j + 1, i] * (1 - fx) + a[j + 1, i + 1] * fx) * fy
-    if fill is not None:
-        o[out] = fill
-    return Image.fromarray(o.clip(0, 255).astype(np.uint8))
+    o = (a_[j, i] * (1 - fx) + a_[j, i + 1] * fx) * (1 - fy) + (a_[j + 1, i] * (1 - fx) + a_[j + 1, i + 1] * fx) * fy
+    if sky:
+        o[out] = 0
+    return o / 255, b, ph
+
+
+def grade(a, black=0.0, white=1.0, gamma=1.0, sat=1.0, tint=(1, 1, 1)):
+    """Their own colours, only cleaned up: a black sky and a full range."""
+    a = np.clip((a - black) / (white - black), 0, 1) ** gamma
+    y = a @ np.array([.3, .59, .11], np.float32)
+    return np.clip((y[..., None] + (a - y[..., None]) * sat) * np.array(tint, np.float32), 0, 1)
 
 
 def shots():
-    black = (0, 0, 0)
-    sun = load("sdo304.jpg")
-    sun.paste(black, (0, 1960, 2048, 2048))            # the archive's caption line
-    jobs = {                                           # in the order they play
-        "dish": (load("PIA10953.jpg"), dict(cx=471, cy=443, r=407, ry=236, tilt=38.3, rot=-22, fill=black), ["#040303", "#3a2b18", "#c4a266", "#fff0cd"], .1, .72),
-        "saturn": (load("PIA20507.jpg"), dict(cx=510, cy=1176, r=722, k=.7, kr=1, fill=black), ["#040303", "#4a2f12", "#c08a3c", "#ffe9b0"], 0, .9),
-        "trails": (load("iss073e0427643.jpg"), dict(cx=1108, cy=430, r=300, k=1.2, kr=.68), ["#080302", "#4b1c0a", "#c4641c", "#ffe9bd"], .2, 1.15),
-        "sun": (sun, dict(cx=1024, cy=1024, r=815, rot=-60, fill=black), ["#070201", "#7a1204", "#f0540f", "#ffd98a"], .1, .95),
-        "jupiter": (load("PIA21381.jpg"), dict(cx=618, cy=650, r=436, rot=-90, k=1.4, fill=black), ["#06020a", "#5a0f35", "#c4476a", "#ffd9c0"], .06, 1.1),
-        "richat": (load("iss075e0275000.jpg"), dict(cx=1005, cy=640, r=350, rot=20, k=1.35), ["#0a0626", "#35207e", "#7f6cc4", "#f3e4e0"], .1, 1.3),
-        "moon": (load("art002e016318.jpg"), dict(cx=1264, cy=589, r=369, rot=155, k=1.1), ["#03050c", "#142a5c", "#6f93cf", "#f6f4ea"], 0, 1.1),
-        "limb": (load("iss056e150297.jpg"), dict(cx=772, cy=7797, r=7736, rot=1.35, k=.112, kr=.2, fill=(2, 4, 8)), ["#03070c", "#123c5c", "#7fa3ad", "#fbf3e2"], .3, 1.25),
-    }
-    for i, (n, (im, at, inks, keep, g)) in enumerate(jobs.items()):
-        for wide in (True, False):
-            a = grain(ramp(arc(im, wide=wide, **at), inks, keep, g, 45 if n == "dish" else 1, 99.6), 7, i)
-            save(a, ("arc_" if wide else "arcs_") + n, 66)
+    o = lambda n: load("orig/" + n)
+    sun = o("sun304.jpg")
+    sun.paste((0, 0, 0), (0, 3920, 4096, 4096))        # the archive's caption line
+    J = [                                              # intro.ts sets the order they play in
+        ("moon", o("art002e009287.jpg"), dict(cx=2790, cy=3311, r=2691, rot=-3, sky=1), dict(black=.035, white=.62, gamma=.85, sat=.9)),
+        ("eclipse", o("AFRC2017-0233-007.jpg"), dict(cx=2572, cy=1672, r=674, k=1.4, sky=1), dict(black=.03, white=1, gamma=.95, sat=0, tint=(1, .98, .94))),
+        ("dish", o("PIA26716.png"), dict(cx=980, cy=1782, r=914, ry=565), dict(black=.05, white=1, gamma=1.1)),
+        ("pluto", o("pluto.jpg"), dict(cx=4037, cy=3963, r=3440, rot=-15, sky=1), dict(black=.02, white=1.05, gamma=1.15, sat=1.25)),
+        ("io", o("io.jpg"), dict(cx=1598, cy=1597, r=1391, sky=1), dict(black=.02, white=1, gamma=1.25)),
+        ("beetle", o("beetle.jpg"), dict(cx=2380, cy=1527, r=1247, k=.85, kr=.95, sky=1), dict(black=.05, white=.95, gamma=.95, sat=1.05)),
+        ("trails", o("iss073e0427643.jpg"), dict(cx=4764, cy=1849, r=1290, k=1.2, kr=.68), dict(black=.12, white=.8, gamma=1.2, sat=1.35)),
+        ("venus", o("S91-50688.jpg"), dict(cx=3005, cy=3008, r=2768, rot=20, sky=1), dict(black=.02, white=1, gamma=1.1)),
+        ("sun", sun, dict(cx=2053, cy=2048, r=1655, rot=-60, sky=1), dict(black=.02, white=.95, gamma=.85)),
+        ("jupiter", o("jupiter.jpg"), dict(cx=1455, cy=1519, r=1107, rot=5, sky=1), dict(black=.02, white=.95, gamma=1.1, sat=1.2)),
+        ("richat", o("iss075e0275000.jpg"), dict(cx=4321, cy=2752, r=1505, rot=20, k=1.35), dict(black=.22, white=.82, gamma=1.35, sat=1.7)),
+        ("enceladus", o("enceladus.jpg"), dict(cx=1935, cy=1907, r=1886, rot=-75, sky=1), dict(black=.03, white=1.05, gamma=1.5, sat=1.5)),
+        ("storm", o("iss056e150297.jpg"), dict(cx=1937, cy=19305, r=19194, rot=.6, k=.105, kr=.2, sky=1), dict(black=.03, white=1, gamma=1.4, sat=1.2)),
+        ("night", o("iss058e005282.jpg"), dict(cx=5485, cy=11307, r=10350, rot=-12, k=.21, kr=.3, sky=1), dict(black=.05, white=.75, gamma=1.0, sat=1.1)),
+    ]
+    only = os.environ.get("ONLY", "").split()
+    for n, im, at, look in J:
+        if only and n not in only:
+            continue
+        for z in os.environ.get("SIZE", "l m s").split():
+            if z == "l" and n not in ("moon", "eclipse", "storm", "night"):
+                continue                               # the quick ones never need it
+            kw = dict(at)
+            if n == "moon" and z == "s":
+                kw["rot"] = -17                        # the rising Earth stays in a narrow frame
+            a, b, ph = unroll(im, z, **kw)
+            if n == "night":                        # the station's own solar panel, out of the sky
+                a *= 1 - np.clip((b - 1.09) / .05, 0, 1)[..., None] * np.clip((.1 - ph) / .3, 0, 1)[..., None]
+            Image.fromarray((grade(a, **look) * 255 + .5).astype(np.uint8)).save(os.path.join(OUT, f"in_{n}_{z}.webp"), "WEBP", quality=SIZES[z][2], method=6)
 
 
 def earth():
