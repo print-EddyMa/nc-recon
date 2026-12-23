@@ -29,3 +29,4 @@ anthropic==2.8.0
 # history-and-benchmark corpus (ops/corpus): DuckDB over OpenFEMA parquet; the NFIP depth-damage model
 duckdb==2.0.1
 scikit-learn==1.9.1
+pyarrow==25.0.1
