@@ -3,10 +3,8 @@
     pipeline/.venv/bin/python deploy/home/build_front.py --api https://x.trycloudflare.com --out ~/ncrecon-live/site
 
 Writes <out>/dist (the short home page at /, the web app at /app/, built
-same-origin) and <out>/netlify.toml, which proxies the API paths to the server on
-this computer through the tunnel and adds the proxy secret header the server
-checks (NCR_PROXY_SECRET). netlify.toml sits outside the published folder, so
-the secret and the tunnel address are never served.
+same-origin) and <out>/wrangler.jsonc for the Cloudflare Worker, which passes the
+API paths to the server on this computer.
 
 The app is built the way the Dockerfile builds it, and the same local-only
 files the Docker build leaves out (.dockerignore) are left out here: imagery
@@ -25,8 +23,6 @@ WEB = os.path.join(ROOT, "web")
 SITE = os.path.join(ROOT, "site")
 sys.path.insert(0, os.path.join(ROOT, "pipeline", "src"))
 
-# every top-level path the API answers on (pipeline/server.py and the /ops routers)
-API_PATHS = ("/ops", "/areas", "/assess", "/catalog", "/events", "/feed", "/tiles", "/health")
 # local-only material that must never be published (mirrors .dockerignore)
 LOCAL_ONLY = ("tiles", "demo", "intro")
 
@@ -114,23 +110,6 @@ def write_headers(dist: str) -> None:
         fh.write("\n".join(lines) + "\n")
 
 
-def write_netlify_toml(out: str, api: str, secret: str) -> None:
-    api = api.rstrip("/")
-    rules = []
-    for p in API_PATHS:
-        for frm, to in ((p, f"{api}{p}"), (f"{p}/*", f"{api}{p}/:splat")):
-            rules.append(f'[[redirects]]\n  from = "{frm}"\n  to = "{to}"\n  status = 200\n  force = true\n'
-                         f'  headers = {{X-Ncr-Proxy = "{secret}"}}\n')
-    # the old launch page and the app's old address
-    rules.append('[[redirects]]\n  from = "/about/*"\n  to = "/"\n  status = 301\n')
-    rules.append('[[redirects]]\n  from = "/about"\n  to = "/"\n  status = 301\n')
-    toml = '[build]\n  publish = "dist"\n  command = ""\n\n' + "\n".join(rules)
-    path = os.path.join(out, "netlify.toml")
-    with open(path, "w") as fh:
-        fh.write(toml)
-    os.chmod(path, 0o600)
-
-
 def write_wrangler(out: str, api: str) -> None:
     """Cloudflare: <out>/wrangler.jsonc for the Worker (deploy/cloudflare/worker.js)
     that serves dist at ncrecon.com and passes API paths to `api`. The proxy
@@ -164,8 +143,6 @@ def main() -> None:
     ap.add_argument("--api", required=True, help="public tunnel URL of the server on this computer")
     ap.add_argument("--out", required=True)
     ap.add_argument("--skip-build", action="store_true", help="reuse <out>/dist; only rewrite the host config")
-    ap.add_argument("--target", choices=("cloudflare", "netlify"), default=os.environ.get("NCR_FRONT_TARGET", "cloudflare"),
-                    help="cloudflare: wrangler.jsonc for the Worker; netlify: netlify.toml")
     a = ap.parse_args()
     secret = os.environ.get("NCR_PROXY_SECRET", "").strip()
     if not secret:
@@ -178,13 +155,7 @@ def main() -> None:
         build_app(dist, everything)
         add_home(dist)
         write_headers(dist)
-    if a.target == "netlify":
-        write_netlify_toml(out, a.api, secret)
-    else:
-        write_wrangler(out, a.api)
-        nt = os.path.join(out, "netlify.toml")
-        if os.path.exists(nt):
-            os.remove(nt)
+    write_wrangler(out, a.api)
     leaks = [os.path.join(r, f) for r, _, fs in os.walk(dist) for f in fs if f.endswith(".geojson")
              and os.path.basename(r) == "data"]
     if leaks and not everything:

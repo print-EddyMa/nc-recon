@@ -445,6 +445,18 @@ function LifelineRow({ l, onFocus }: { l: Lifeline; onFocus: (ll: [number, numbe
   );
 }
 
+/** EPA files names as "ASHEVILLE CITY OF"; crews say "City of Asheville". */
+function utilityName(raw: string): string {
+  const m = /^(.*?),?\s+(CITY|TOWN|VILLAGE|COUNTY) OF$/i.exec(raw.trim());
+  const s = m ? `${m[2]} of ${m[1]}` : raw.trim();
+  if (s !== s.toUpperCase() && !m) return s;
+  return s
+    .toLowerCase()
+    .replace(/(^|[\s/(-])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase())
+    .replace(/\b(Of|And|At|The)\b/g, (w) => w.toLowerCase())
+    .replace(/\b(Wtp|Mhp|Hoa|Nc|Us|Ymca|Ii|Iii)\b/g, (w) => w.toUpperCase());
+}
+
 type WaterSystem = NonNullable<ResponseProducts["water"]>["systems"][number];
 function WaterRow({ w }: { w: WaterSystem }) {
   const [open, setOpen] = useState(false);
@@ -454,7 +466,7 @@ function WaterRow({ w }: { w: WaterSystem }) {
       <button className="flex w-full items-center gap-2 py-1.5 text-left text-[13px] hover:bg-surface-2" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         <StatusShape s={risk ? "yellow" : "green"} size={12} />
         <span className="min-w-0 flex-1 truncate text-ink" title={w.name}>
-          {w.name}
+          {utilityName(w.name)}
         </span>
         <span className={`w-20 shrink-0 text-xs font-semibold ${risk ? "text-st-warn" : "text-st-ok"}`}>{risk ? "At risk" : "No sign"}</span>
         <span className="tnum w-20 shrink-0 text-right font-mono text-xs text-ink-dim">

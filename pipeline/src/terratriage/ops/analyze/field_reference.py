@@ -201,8 +201,8 @@ SOURCES: dict[str, dict[str, Any]] = {
         "caveats": [
             "The layer lists damaged and destroyed buildings only, so these are recall-style figures: there are "
             "no undamaged buildings to measure false alarms against.",
-            "The analysts most likely read the same spring 2025 post-event imagery NC Recon reads, so agreement is "
-            "between two reads of one picture, not an independent check.",
+            "The county finished marking on October 30, 2024, from pictures taken that month. NC Recon reads spring "
+            "2025 pictures here, after some repairs and demolition.",
             "'Damaged' carries no level; it is counted as agreement when NC Recon calls any damage.",
         ]},
 }

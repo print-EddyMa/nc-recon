@@ -1,8 +1,8 @@
 #!/bin/sh
-# Run NC Recon from this computer, public at the Netlify address (deploy/home/README.md).
+# Run NC Recon from this computer, public at ncrecon.com through Cloudflare (deploy/home/README.md).
 #
 #   deploy/home/live.sh setup    once: data folder, secrets
-#   deploy/home/live.sh start    server + tunnel + front end (deploys if NETLIFY_AUTH_TOKEN is set)
+#   deploy/home/live.sh start    server + tunnel; publishes with NCR_FORCE_BUILD=1
 #   deploy/home/live.sh stop
 #   deploy/home/live.sh status
 set -eu
@@ -11,7 +11,6 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 LIVE=${NCR_LIVE_DIR:-$HOME/ncrecon-live}
 PORT=${NCR_LIVE_PORT:-8100}
 PY="$REPO/pipeline/.venv/bin/python"
-SITE_ID=${NCR_NETLIFY_SITE:-4febd40e-f76b-4d34-b227-ba149bacd919}
 RUN="$LIVE/run"
 
 load_env() {
@@ -45,9 +44,7 @@ setup)
 TERRATRIAGE_TOKEN=$(gen)
 NCR_OWNER_SECRET=$(gen)
 NCR_PROXY_SECRET=$(gen)
-NCR_CLIENT_IP_HEADER=x-nf-client-connection-ip
-# optional: a Netlify personal access token lets 'start' redeploy by itself
-NETLIFY_AUTH_TOKEN=
+NCR_CLIENT_IP_HEADER=x-ncr-client-ip
 EOF
     echo "wrote $LIVE/.env (secrets; never commit or share it)"
   fi
@@ -117,13 +114,7 @@ start)
     exit 0
   fi
   "$PY" "$REPO/deploy/home/build_front.py" --api "$URL" --out "$LIVE/site" ${NCR_SKIP_BUILD:+--skip-build}
-  if [ "${NCR_FRONT_TARGET:-cloudflare}" = "cloudflare" ]; then
-    "$0" publish
-  elif [ -n "${NETLIFY_AUTH_TOKEN:-}" ]; then
-    (cd "$LIVE/site" && npx -y netlify-cli@23 deploy --prod --site "$SITE_ID" --dir dist --message "tunnel $URL")
-  else
-    echo "front end built in $LIVE/site; deploy it (README: 'Publishing the front end')"
-  fi
+  "$0" publish
   echo "live: server :$PORT, tunnel $URL"
   ;;
 publish)

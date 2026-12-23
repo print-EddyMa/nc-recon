@@ -1,20 +1,9 @@
 # NC Recon from this computer
 
-> **Current setup (2026-12-08): Cloudflare.** ncrecon.com is a Cloudflare Worker that reaches this
-> computer through a private tunnel; see `deploy/cloudflare/README.md`. The Netlify notes below
-> describe the earlier setup and still work with `NCR_FRONT_TARGET=netlify`.
-
-The public site, https://ncrecon.netlify.app, is a short home page
-(`site/home.html`) with the NC Recon app at https://ncrecon.netlify.app/app/. Netlify
-serves the front end. Every data request (`/ops`, `/areas`, `/assess`,
-`/catalog`, `/events`, `/feed`, `/tiles`, `/health`) passes through to the NC
-Recon server on this computer by a Cloudflare tunnel. Old links to the app
-(`/#/ops/...`, owner record links) redirect to `/app/`.
-
-```
-visitor -> ncrecon.netlify.app -> Cloudflare tunnel -> server on this computer (127.0.0.1:8100)
-           (front end, CSP)        (adds X-Ncr-Proxy)    (token, rate limits, audit)
-```
+https://ncrecon.com is a Cloudflare Worker that serves the home page and the
+app (`/app/`) and passes every data request to the NC Recon server on this
+computer through a private tunnel. The Worker, tunnel and one-time setup are in
+[`deploy/cloudflare/README.md`](../cloudflare/README.md).
 
 The site works only while this computer is on, awake and online. When it is
 off, the front end still loads, and the app says the assessment service is
@@ -35,7 +24,7 @@ deploy/home/live.sh stop
   Responder access to see building-level data. Anyone with it sees
   building-level data.
 - `NCR_OWNER_SECRET`: signs owner-record links.
-- `NCR_PROXY_SECRET`: Netlify adds it to every request it passes through. The
+- `NCR_PROXY_SECRET`: the Worker adds it to every request it passes through. The
   server refuses any request without it, so nobody can use the tunnel address to
   get around the site.
 
@@ -50,24 +39,13 @@ never shares a data folder with a development server. It reads raw imagery from
 `pipeline/data/output/ops` into `~/ncrecon-live/data/output/ops`, or run the
 assessment through the live site.
 
-## Publishing the front end
+## Publishing a change
 
-A quick tunnel gets a new address each time it starts, so after every `start`
-Netlify has to be told the new address:
+```sh
+deploy/home/live.sh stop
+NCR_FORCE_BUILD=1 deploy/home/live.sh start    # builds the front end, starts the server, publishes
+```
 
-- With a Netlify personal access token in `NETLIFY_AUTH_TOKEN` (in
-  `~/ncrecon-live/.env`), `start` redeploys by itself.
-- Without one, deploy `~/ncrecon-live/site` to the Netlify site `ncrecon` by
-  hand (`npx netlify-cli deploy --prod --dir dist` from that folder, after
-  `netlify login`).
-
-`build_front.py` builds the app the way the Dockerfile does. It leaves out the
+`build_front.py` builds the app the way the Dockerfile does and leaves out the
 same local-only files (imagery tiles, building-level GeoJSON, the pitch demo
-and the intro). It writes `netlify.toml` beside the published folder, so the
-secret and the tunnel address are never served.
-
-## A fixed address
-
-A free Cloudflare account and a domain give a named tunnel with an address that
-never changes. Netlify then needs deploying only when the app changes. For an
-always-on host, see `docs/ops/DEPLOYMENT.md`.
+and the intro). For an always-on host, see `docs/ops/DEPLOYMENT.md`.
