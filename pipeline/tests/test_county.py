@@ -106,7 +106,7 @@ def test_keys_store_only_a_hash_and_revoke(county):
 def test_roles_decide_what_a_key_can_do(county, client):
     viewer, inspector = _key("viewer", "Vi"), _key("inspector", "In")
     assert client.get("/ops/me", headers=inspector).json() == {"name": "In", "role": "inspector",
-                                                                "key_id": keys.list_keys()[1]["id"], "open": False}
+                                                                "key_id": keys.list_keys()[1]["id"], "open": False, "keyed": True}
     assert client.get("/ops/field/reports", headers=viewer).status_code == 200
     assert _post_report(client, viewer).status_code == 403
     assert _post_report(client, inspector).status_code == 200
@@ -132,7 +132,7 @@ def test_public_read_never_opens_field_material(county, client, monkeypatch):
 
 def test_open_access_needs_no_key_except_for_keys_and_deleting(county, client, monkeypatch):
     monkeypatch.setenv("NCR_OPEN_ACCESS", "1")
-    assert client.get("/ops/me").json() == {"name": "public", "role": "admin", "key_id": None, "open": True}
+    assert client.get("/ops/me").json() == {"name": "public", "role": "admin", "key_id": None, "open": True, "keyed": False}
     # day-to-day work is open: field reports, county records, responder data
     assert _post_report(client, {}).status_code == 200
     for path in ("/ops/field/reports", "/ops/field/summary", "/ops/baseline", "/ops/recovery", "/ops/areas/town"):

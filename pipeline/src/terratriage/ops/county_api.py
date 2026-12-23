@@ -40,9 +40,9 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
-from . import audit, baseline, field, field_ai, keys, recovery
+from . import audit, baseline, field, field_ai, guard, keys, recovery
 from .disseminate import referrals
-from .auth import require
+from .auth import PUBLIC, require
 
 router = APIRouter(prefix="/ops")
 ANY = ("admin", "inspector", "viewer")
@@ -65,7 +65,7 @@ def me(authorization: str | None = Header(default=None)):
     from .auth import open_access
 
     p = require(authorization, ANY)
-    return {"name": p.name, "role": p.role, "key_id": p.key_id, "open": open_access()}
+    return {"name": p.name, "role": p.role, "key_id": p.key_id, "open": open_access(), "keyed": p is not PUBLIC}
 
 
 class NewKey(BaseModel):
@@ -127,6 +127,8 @@ def baseline_one(fips: str, authorization: str | None = Header(default=None)):
 @router.post("/baseline")
 def baseline_build(body: NewBaseline, request: Request, authorization: str | None = Header(default=None)):
     p = require(authorization, ADMIN)
+    if p is PUBLIC:
+        guard.public_daily(request, "baseline")
     try:
         s = baseline.build(body.fips)
     except ValueError as e:
@@ -152,8 +154,9 @@ def field_nearby(lon: float = Query(ge=-180, le=180), lat: float = Query(ge=-90,
 
 
 @router.post("/field/suggest")
-async def field_suggest(photo: UploadFile = File(...), authorization: str | None = Header(default=None)):
-    require(authorization, WORK)
+async def field_suggest(request: Request, photo: UploadFile = File(...), authorization: str | None = Header(default=None)):
+    if require(authorization, WORK) is PUBLIC:
+        guard.public_daily(request, "ai")
     try:
         jpeg, _, _ = field.clean_photo(await _read_upload(photo))
     except field.BadPhoto as e:
@@ -208,7 +211,13 @@ async def field_report(request: Request, photo: UploadFile = File(...), id: str 
                        ai_level: str | None = Form(default=None), ai_model: str | None = Form(default=None),
                        authorization: str | None = Header(default=None)):
     p = require(authorization, WORK)
-    rep, created = await _submit(request, source="inspector", who=p.name, role=p.role, photo=photo, rid=id,
+    public = p is PUBLIC
+    if public:
+        # filed without a key: waits as unconfirmed, and never changes the map or a count by itself
+        guard.public_daily(request, "report")
+    rep, created = await _submit(request, source="resident" if public else "inspector",
+                                 who="public (no key)" if public else p.name, role="public" if public else p.role,
+                                 photo=photo, rid=id,
                                  lon=lon, lat=lat, level=level, accuracy_m=accuracy_m, notes=notes,
                                  taken_utc=taken_utc, area=area, ncr_id=ncr_id, fd_id=fd_id,
                                  ai_level=ai_level, ai_model=ai_model)
@@ -230,17 +239,27 @@ async def field_public(request: Request, photo: UploadFile = File(...), id: str 
     return {"received": True}
 
 
+def _redact(r: dict[str, Any]) -> dict[str, Any]:
+    """What an anonymous visitor sees of a report. Anyone can upload anything on
+    an open server, and notes and photos can show people and homes, so those
+    stay with key holders; the place is rounded to about 100 m."""
+    out = {k: v for k, v in r.items() if k not in ("notes", "reporter", "reviewed_by", "ai", "accuracy_m")}
+    out.update(lon=round(r["lon"], 3), lat=round(r["lat"], 3), private=True)
+    return out
+
+
 @router.get("/field/reports")
 def field_reports(area: str | None = None, county: str | None = Query(default=None, pattern=r"^\d{5}$"),
                   status: str | None = Query(default=None, pattern="^(confirmed|unconfirmed|unrated)$"),
                   limit: int = Query(default=200, ge=1, le=2000), authorization: str | None = Header(default=None)):
-    require(authorization, ANY)
-    return field.reports(area=area, county_fips=county, status=status)[:limit]
+    p = require(authorization, ANY)
+    rows = field.reports(area=area, county_fips=county, status=status)[:limit]
+    return [_redact(r) for r in rows] if p is PUBLIC else rows
 
 
 @router.get("/field/photo/{rid}.jpg")
 def field_photo(rid: str, thumb: int = Query(default=0, ge=0, le=1), authorization: str | None = Header(default=None)):
-    require(authorization, ANY)
+    require(authorization, ANY, keyed=True)
     p = field.photo_path(rid, thumb=bool(thumb))
     if not p:
         raise HTTPException(404, "no such photo")
@@ -253,7 +272,7 @@ class Review(BaseModel):
 
 @router.post("/field/reports/{rid}/review")
 def field_review(rid: str, body: Review, request: Request, authorization: str | None = Header(default=None)):
-    p = require(authorization, WORK)
+    p = require(authorization, WORK, keyed=True)
     try:
         rep = field.review(rid, body.level, p.name)
     except KeyError:
@@ -318,6 +337,8 @@ def recovery_get(incident: str, authorization: str | None = Header(default=None)
 def recovery_add(incident: str, kind: str, body: dict[str, Any], request: Request,
                  authorization: str | None = Header(default=None)):
     p = require(authorization, WORK if _kind(kind) == "load" else ADMIN)
+    if p is PUBLIC:
+        guard.public_daily(request, "recovery")
     try:
         rec = recovery.add(_incident(incident), kind, body, p.name)
     except (ValueError, TypeError) as e:
@@ -347,7 +368,7 @@ class Void(BaseModel):
 @router.post("/recovery/{incident}/{kind}/{rid}/void")
 def recovery_void(incident: str, kind: str, rid: str, body: Void, request: Request,
                   authorization: str | None = Header(default=None)):
-    p = require(authorization, ADMIN)
+    p = require(authorization, ADMIN, keyed=True)
     try:
         recovery.void(_incident(incident), _kind(kind), rid, p.name, body.reason)
     except KeyError:

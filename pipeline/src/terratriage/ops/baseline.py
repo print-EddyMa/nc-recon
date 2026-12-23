@@ -88,10 +88,25 @@ def build(fips: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
     return summary(fips)
 
 
+_summaries: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
 def summary(fips: str) -> dict[str, Any]:
-    """Aggregate only: counts and value by use, flood-zone exposure."""
+    """Aggregate only: counts and value by use, flood-zone exposure. Kept in
+    memory until the county's file changes (the files are megabytes each)."""
     if not _FIPS.match(fips or "") or not os.path.exists(path(fips)):
         raise FileNotFoundError(fips)
+    p = path(fips)
+    mt = os.path.getmtime(p)
+    hit = _summaries.get(p)
+    if hit and hit[0] == mt:
+        return dict(hit[1])
+    out = _summarize(fips)
+    _summaries[p] = (mt, out)
+    return dict(out)
+
+
+def _summarize(fips: str) -> dict[str, Any]:
     with open(path(fips), encoding="utf-8") as fh:
         d = json.load(fh)
     rows = d["buildings"]

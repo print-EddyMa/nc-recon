@@ -2,8 +2,9 @@
 
 Everyone authenticates with the same service token, so this log is how an
 office reconstructs who exported what, when, from where: UTC time, action,
-area, the labeler name when given, and the client address (the first
-X-Forwarded-For hop when behind Caddy). Included in `run.py ops-backup`.
+area, the labeler name when given, and the client address as the rate limits
+see it (`guard.client_ip`: the front proxy's verified header, or the first
+X-Forwarded-For hop when the proxy is trusted). Included in `run.py ops-backup`.
 """
 from __future__ import annotations
 
@@ -20,10 +21,13 @@ _lock = threading.Lock()
 
 
 def client_addr(request) -> str:
-    xff = request.headers.get("x-forwarded-for", "")
-    if xff:
-        return xff.split(",")[0].strip()[:64]
-    return (request.client.host if request.client else "")[:64]
+    from . import guard
+
+    if guard.from_proxy(request) or guard.trust_proxy():
+        return guard.client_ip(request)[:64]
+    # no verified proxy: X-Forwarded-For is only what the sender says, but worth keeping
+    xff = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    return (xff or (request.client.host if request.client else ""))[:64]
 
 
 def record(action: str, request, area: str | None = None, **extra: Any) -> None:

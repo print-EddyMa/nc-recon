@@ -34,6 +34,8 @@ FIELD_PER_MIN = int(os.environ.get("NCR_RATE_FIELD_PER_MIN", "120"))
 # live map relays that a page polls (aircraft every 15 s) or opens one at a
 # time (a camera still): their own bucket, so a watch-floor screen left open
 # cannot use up the feed bucket the rest of the map reads from
+# zips and printable briefs are built on request: far dearer than a read
+HEAVY_PER_MIN = int(os.environ.get("NCR_RATE_HEAVY_PER_MIN", "12"))
 LIVE_PER_MIN = int(os.environ.get("NCR_RATE_LIVE_PER_MIN", "60"))
 WINDOW_S = 60.0
 EXEMPT_PATHS = ("/health",)
@@ -113,6 +115,99 @@ class RateLimiter:
 
 LIMITER = RateLimiter()
 
+# What anonymous visitors may do in a day on an open server (NCR_OPEN_ACCESS):
+# (per visitor, everyone together). A burst limit alone still lets one person
+# run the queue, fill the disk or spend the AI budget over an afternoon.
+# Override with NCR_PUBLIC_DAILY_<KIND>="per,total".
+PUBLIC_DAILY = {"assess": (6, 30), "event": (8, 40), "ai": (15, 80), "report": (60, 600),
+                "baseline": (6, 40), "label": (400, 4000), "recovery": (200, 2000)}
+_daily: dict[tuple[str, str, str], int] = {}
+_daily_lock = threading.Lock()
+
+
+def public_daily(request, kind: str) -> None:
+    """Count one anonymous action; 429 once the visitor or the site is over."""
+    from fastapi import HTTPException
+
+    per, total = PUBLIC_DAILY[kind]
+    raw = os.environ.get(f"NCR_PUBLIC_DAILY_{kind.upper()}", "").strip()
+    if raw:
+        per, total = (int(x) for x in raw.split(","))
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    who = client_ip(request)
+    with _daily_lock:
+        for k in [k for k in _daily if k[0] != day]:
+            del _daily[k]
+        mine, everyone = _daily.get((day, kind, who), 0), _daily.get((day, kind, "*"), 0)
+        if mine >= per:
+            raise HTTPException(429, "you have reached today's limit for this without a key; try again tomorrow")
+        if everyone >= total:
+            raise HTTPException(429, "the site has reached today's limit for this without a key; try again tomorrow")
+        _daily[(day, kind, who)] = mine + 1
+        _daily[(day, kind, "*")] = everyone + 1
+
+
+def reset_daily() -> None:
+    with _daily_lock:
+        _daily.clear()
+
+
+class BodyLimit:
+    """ASGI: refuse a request body past the cap, declared or streamed, before
+    a route sees it. Photos are the only large uploads."""
+
+    def __init__(self, app, upload_bytes: int = 17 * 1024 * 1024, other_bytes: int = 1024 * 1024) -> None:
+        self.app, self.upload, self.other = app, upload_bytes, other_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS"):
+            return await self.app(scope, receive, send)
+        h = {k.lower(): v for k, v in scope.get("headers") or []}
+        cap = self.upload if h.get(b"content-type", b"").startswith(b"multipart/form-data") else self.other
+        try:
+            declared = int(h.get(b"content-length", b"0"))
+        except ValueError:
+            declared = cap + 1
+        if declared > cap:
+            return await self._refuse(send)
+        seen, started, over = 0, False, False
+
+        async def counted():
+            nonlocal seen, over
+            m = await receive()
+            seen += len(m.get("body") or b"")
+            if seen > cap:
+                over = True
+                raise _TooLarge
+            return m
+
+        async def tracked(m):
+            nonlocal started
+            if over and not started:         # the framework answered for us (a 400): say what was wrong
+                started = True
+                return await self._refuse(send)
+            if over:
+                return
+            started = started or m["type"] == "http.response.start"
+            await send(m)
+
+        try:
+            await self.app(scope, counted, tracked)
+        except _TooLarge:
+            if not started:
+                await self._refuse(send)
+
+    @staticmethod
+    async def _refuse(send):
+        body = b'{"detail":"the upload is too large"}'
+        await send({"type": "http.response.start", "status": 413,
+                    "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+        await send({"type": "http.response.body", "body": body})
+
+
+class _TooLarge(Exception):
+    pass
+
 
 def _upstream(path: str) -> bool:
     return path in ("/ops/coverage", "/ops/field/suggest") or (path.startswith("/ops/photos/") and "/thumb/" in path)
@@ -124,6 +219,10 @@ def limit_for(method: str, path: str) -> tuple[str, int]:
     if _upstream(path) or (path.startswith("/ops/areas/") and (path.endswith("/opera") or (
             method == "POST" and path.endswith("/alphaearth")))):
         return "upstream", UPSTREAM_PER_MIN
+    if path.endswith((".zip", "/brief.html")):
+        return "heavy", HEAVY_PER_MIN
+    if path == "/ops/geocode":            # one outside lookup per request
+        return "lookup", LOOKUP_PER_MIN
     if path.startswith("/ops/corpus/"):   # parquet reads: kept off the cheap read bucket
         return "lookup", LOOKUP_PER_MIN
     if path in ("/ops/lookup", "/ops/owner/chip", "/ops/field/public") or path.startswith("/ops/owner/record"):
@@ -234,7 +333,7 @@ def offline() -> bool:
 _NEEDS_NETWORK = (("POST", "/ops/assess"), ("POST", "/ops/events"), ("GET", "/ops/coverage"),
                   ("GET", "/ops/areas/*/fema-assistance"), ("POST", "/ops/areas/*/reassess"),
                   ("POST", "/ops/areas/*/response"), ("POST", "/ops/areas/*/alphaearth"),
-                  ("GET", "/ops/areas/*/opera"), ("GET", "/feed/"))
+                  ("GET", "/ops/areas/*/opera"), ("GET", "/ops/geocode"), ("GET", "/feed/"))
 
 
 def needs_network(method: str, path: str) -> bool:
@@ -285,4 +384,5 @@ def security_headers(web_dist: str | None) -> dict[str, str]:
         "X-Frame-Options": "DENY",
         "Permissions-Policy": "camera=(), microphone=(), geolocation=(self), payment=()",
         "Cross-Origin-Opener-Policy": "same-origin",
+        "Strict-Transport-Security": "max-age=31536000",
     }

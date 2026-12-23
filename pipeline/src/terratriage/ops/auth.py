@@ -15,11 +15,15 @@ HEAD requests pass without the token, and every write still needs it. The
 server middleware marks each request's method (`read_only_request`).
 
 `NCR_OPEN_ACCESS=1` (the operator's choice for an open launch) needs no key at
-all: anyone may read everything and do the day-to-day work (run and review
+all: anyone may read the assessments and do the day-to-day work (run and review
 assessments, file field reports, keep county records) as the `public`
-principal. Two things still need a real admin key: managing keys and deleting
-an assessment (routes pass `keyed=True`). A key, when sent, still identifies
-its holder.
+principal. What an anonymous visitor writes is never taken as an official
+record: field reports wait as unconfirmed, review labels and Verify answers are
+kept apart from ground truth, and everything is capped per day
+(`guard.public_daily`). A real key is still needed to manage keys, delete an
+assessment, confirm a field report, see an unconfirmed report's photo and
+notes, void a recovery record or stop someone else's run (`keyed=True`). A key,
+when sent, still identifies its holder.
 """
 from __future__ import annotations
 
@@ -75,6 +79,11 @@ def principal(authorization: str | None) -> Principal | None:
 
     row = keys.lookup(secret)
     return Principal(row["name"], row["role"], row["id"]) if row else None
+
+
+def is_public(authorization: str | None) -> bool:
+    """An anonymous visitor on an open server (no valid key)."""
+    return open_access() and principal(authorization) is None
 
 
 def check(authorization: str | None, keyed: bool = False) -> None:

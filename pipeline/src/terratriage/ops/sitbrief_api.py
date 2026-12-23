@@ -25,6 +25,11 @@ def sitbrief(area: str, request: Request, ai: int = Query(default=0, ge=0, le=1)
              authorization: str | None = Header(default=None)):
     _responder(request, authorization)
     _area(area)
+    if ai:
+        from . import auth, guard
+
+        if auth.is_public(authorization):
+            guard.public_daily(request, "ai")
     try:
         res = sb.ai_brief(area) if ai else sb.rule_brief(area)
     except FileNotFoundError:

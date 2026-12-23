@@ -91,10 +91,23 @@ def write_headers(dist: str) -> None:
     h = guard.security_headers(os.path.join(dist, "app"))
     csp = h.pop("Content-Security-Policy")
     lines = ["/*"] + [f"  {k}: {v}" for k, v in h.items()]
-    # the app's strict policy goes on the app document; the home page and the
-    # pitch demo are separate pages with their own inline scripts
+    # the app's strict policy goes on the app document
     for path in ("/app/", "/app/index.html"):
         lines += [path, f"  Content-Security-Policy: {csp}"]
+    # the home page and the video page run only their own inline scripts (by
+    # hash) and load only this site, plus Bing's news thumbnails on the home page
+    for folder, paths in ((dist, ("/", "/index.html")), (os.path.join(dist, "video"), ("/video/", "/video/index.html"))):
+        if not os.path.exists(os.path.join(folder, "index.html")):
+            continue
+        hashes = " ".join(guard.inline_script_hashes(folder))
+        page = ("default-src 'self'; script-src 'self' " + hashes + "; style-src 'self' 'unsafe-inline'; "
+                "font-src 'self'; img-src 'self' data:" + (" https://www.bing.com" if folder == dist else "") +
+                "; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
+                "form-action 'self'; object-src 'none'; upgrade-insecure-requests")
+        for path in paths:
+            lines += [path, f"  Content-Security-Policy: {page}"]
+    # built files carry a hash in their name, so a browser may keep them for good
+    lines += ["/app/assets/*", "  Cache-Control: public, max-age=31536000, immutable"]
     with open(os.path.join(dist, "_headers"), "w") as fh:
         fh.write("\n".join(lines) + "\n")
 

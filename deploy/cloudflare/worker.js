@@ -29,7 +29,20 @@ export default {
   },
 };
 
+const METHODS = new Set(["GET", "HEAD", "POST", "DELETE", "OPTIONS"]);
+const MAX_BODY = 17 * 1024 * 1024;   // one photo; the server checks again
+
 async function proxy(request, url, env) {
+  if (!METHODS.has(request.method)) return json(405, "That is not something this service does.");
+  const reading = request.method === "GET" || request.method === "HEAD";
+  if (!reading) {
+    // changes come from this site's own pages: another site cannot make a
+    // visitor's browser file reports or start runs here
+    const origin = request.headers.get("origin");
+    if (origin && origin !== url.origin) return json(403, "Changes can only be made from " + CANONICAL + ".");
+    if (request.headers.get("sec-fetch-site") === "cross-site") return json(403, "Changes can only be made from " + CANONICAL + ".");
+    if (Number(request.headers.get("content-length") || 0) > MAX_BODY) return json(413, "The upload is too large.");
+  }
   if (!env.NCR_PROXY_SECRET || (!env.API && !env.NCR_API_ORIGIN)) {
     return json(503, "The NC Recon server is not connected yet.");
   }
@@ -37,7 +50,7 @@ async function proxy(request, url, env) {
   headers.set("X-Ncr-Proxy", env.NCR_PROXY_SECRET);
   // overwritten here, so a visitor cannot pick their own rate-limit identity
   headers.set("X-Ncr-Client-Ip", request.headers.get("cf-connecting-ip") || "");
-  const body = request.method === "GET" || request.method === "HEAD" ? undefined : request.body;
+  const body = reading ? undefined : request.body;
   try {
     const init = { method: request.method, headers, body, redirect: "manual" };
     if (env.API) return await env.API.fetch(new URL(url.pathname + url.search, env.NCR_VPC_ORIGIN), init);
@@ -50,6 +63,6 @@ async function proxy(request, url, env) {
 function json(status, detail) {
   return new Response(JSON.stringify({ detail }), {
     status,
-    headers: { "content-type": "application/json", "cache-control": "no-store" },
+    headers: { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" },
   });
 }

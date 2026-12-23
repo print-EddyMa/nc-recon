@@ -76,10 +76,12 @@ class Job:
     started: float | None = None
     finished: float | None = None
     cancel_requested: bool = False
+    owner: str | None = None        # who started it (hashed address), so they can stop it; never sent out
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d["log"] = list(self.log)[-15:]
+        d.pop("owner", None)
         return d
 
     @classmethod
@@ -395,7 +397,7 @@ def delete_area(area: str) -> list[str]:
     return removed
 
 
-def submit(event: str, name: str, lon: float, lat: float, half_m: float = 800.0) -> Job:
+def submit(event: str, name: str, lon: float, lat: float, half_m: float = 800.0, owner: str | None = None) -> Job:
     from .geodesy import assert_lonlat_in_us
     from .plan.events import load_events
 
@@ -407,7 +409,7 @@ def submit(event: str, name: str, lon: float, lat: float, half_m: float = 800.0)
         raise ValueError("half_m must be 200-1500 m")
     area = f"{slug(name)}_{uuid.uuid4().hex[:4]}"
     job = Job(id=uuid.uuid4().hex[:12], area=area, event=event, name=name.strip()[:60],
-              lon=lon, lat=lat, half_m=half_m)
+              lon=lon, lat=lat, half_m=half_m, owner=owner)
     with _lock:
         active = sum(1 for j in _jobs.values() if j.status in ACTIVE)
         if active >= MAX_QUEUE:

@@ -360,7 +360,7 @@ def summary(area: str | None = None, county_fips: str | None = None) -> dict[str
     per: dict[str, dict[str, Any]] = {}
     for r in sorted(conf, key=lambda r: r["received_utc"]):
         per[r.get("ncr_id") or (f"fd:{r['fd_id']}" if r.get("fd_id") is not None else r["id"])] = r
-    values = _baseline_values()
+    values = _baseline_values() if per else {}      # reads every county file: only when something needs a value
     counts = {k: 0 for k in FEMA}
     lo = hi = 0.0
     valued = 0

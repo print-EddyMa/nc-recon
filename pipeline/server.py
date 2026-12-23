@@ -132,6 +132,8 @@ app.include_router(county_router)
 app.include_router(__import__("terratriage.ops.corpus_api", fromlist=["router"]).router)  # history-and-benchmark corpus
 app.include_router(__import__("terratriage.ops.alphaearth_api", fromlist=["router"]).router)  # AlphaEarth change layer
 app.include_router(__import__("terratriage.ops.suggestions_api", fromlist=["router"]).router)  # recent-event suggestions
+app.include_router(__import__("terratriage.ops.geocode_api", fromlist=["router"]).router)  # place and address search
+app.add_middleware(guard.BodyLimit)
 
 
 @app.middleware("http")

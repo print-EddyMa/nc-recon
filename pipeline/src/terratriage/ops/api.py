@@ -79,6 +79,25 @@ def _responder(request: Request, authorization: str | None) -> None:
     auth.check(authorization)
 
 
+def _public(request: Request, authorization: str | None, kind: str) -> bool:
+    """True for an anonymous visitor on an open server, whose action is counted
+    against the day's limits."""
+    from . import auth, guard
+
+    if not auth.is_public(authorization):
+        return False
+    guard.public_daily(request, kind)
+    return True
+
+
+def _owner(request: Request) -> str:
+    import hashlib
+
+    from . import guard
+
+    return hashlib.sha256(f"ncr-job|{guard.client_ip(request)}".encode()).hexdigest()[:16]
+
+
 def _load(area: str) -> dict[str, Any]:
     p = os.path.join(OPS_OUT, f"{_area(area)}.geojson")
     if not os.path.exists(p):
@@ -384,7 +403,7 @@ def truth_judge(req: JudgmentReq, request: Request, authorization: str | None = 
     _load(req.area)
     try:
         j = truth.submit(req.area, req.ncr_id, req.label, req.worker, role=req.role, kind=req.kind,
-                         blind=req.blind, seconds=req.seconds)
+                         blind=req.blind, seconds=req.seconds, public=_public(request, authorization, "label"))
     except ValueError as ex:
         raise HTTPException(400, str(ex)) from ex
     except LookupError as ex:
@@ -532,8 +551,11 @@ def add_label(req: LabelReq, request: Request, authorization: str | None = Heade
     found = event_for_area(req.area)
     role = found[1].role if found else "UNREGISTERED"
     post = next((i for i in (fc["properties"].get("provenance") or {}).get("imagery", []) if i.get("role") == "post"), {})
-    os.makedirs(LABELS, exist_ok=True)
-    path = os.path.join(LABELS, f"{req.area}.csv")
+    # an anonymous visitor's label is a suggestion: kept apart, never ground truth
+    public = _public(request, authorization, "label")
+    folder = os.path.join(LABELS, "public") if public else LABELS
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"{req.area}.csv")
     new = not os.path.exists(path)
     with _label_lock, open(path, "a", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
@@ -542,8 +564,9 @@ def add_label(req: LabelReq, request: Request, authorization: str | None = Heade
         w.writerow([req.ncr_id, req.label, csv_cell(req.labeler), PROTOCOL,
                     post.get("acquired_utc") or post.get("date_label") or post.get("dataset_version") or "",
                     role, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), csv_cell(req.notes)])
-    audit.record("label", request, req.area, ncr_id=req.ncr_id, label=req.label, labeler=req.labeler)
-    return {"ok": True, "aoi_role": role, "file": os.path.basename(path)}
+    audit.record("label", request, req.area, ncr_id=req.ncr_id, label=req.label, labeler=req.labeler,
+                 public=public or None)
+    return {"ok": True, "aoi_role": role, "file": os.path.basename(path), "suggestion": public}
 
 
 @router.get("/labels/{area}")
@@ -622,6 +645,7 @@ def create_event(req: EventReq, request: Request, authorization: str | None = He
     from .plan.events import add_provisional_event
 
     _responder(request, authorization)
+    _public(request, authorization, "event")
     try:
         ev = add_provisional_event(req.id, req.name, req.incident_begin, hazards=req.hazards,
                                    eri_prefix=req.eri_prefix, disaster_numbers=req.disaster_numbers or None)
@@ -678,6 +702,8 @@ def event_from_fema(req: FemaEventReq, request: Request, authorization: str | No
     from .plan.bootstrap import create_from_declaration, draft_from_declaration
 
     _responder(request, authorization)
+    if req.write:
+        _public(request, authorization, "event")
     try:
         if req.write:
             ev, d = create_from_declaration(req.disaster_number)
@@ -738,8 +764,9 @@ def assess(req: AssessReq, request: Request, authorization: str | None = Header(
     from . import jobs
 
     _responder(request, authorization)
+    _public(request, authorization, "assess")
     try:
-        job = jobs.submit(req.event, req.name, req.lon, req.lat, req.half_m)
+        job = jobs.submit(req.event, req.name, req.lon, req.lat, req.half_m, owner=_owner(request))
     except OverflowError as ex:
         raise HTTPException(429, str(ex)) from ex
     except ValueError as ex:
@@ -755,6 +782,7 @@ def reassess(area: str, request: Request, authorization: str | None = Header(def
 
     _responder(request, authorization)
     _area(area)
+    _public(request, authorization, "assess")
     try:
         job = jobs.submit_reassess(area)
     except LookupError as ex:
@@ -782,9 +810,11 @@ def assess_status(job_id: str, request: Request, authorization: str | None = Hea
 
 @router.delete("/assess/{job_id}")
 def assess_cancel(job_id: str, request: Request, authorization: str | None = Header(default=None)):
-    from . import jobs
+    from . import auth, jobs
 
-    _responder(request, authorization)
+    found = jobs.get(job_id)
+    # whoever started a run may stop it; anyone else needs a key
+    auth.check(authorization, keyed=not (found and found.owner and found.owner == _owner(request)))
     job = jobs.cancel(job_id)
     if job is None:
         raise HTTPException(404, "no such job")
