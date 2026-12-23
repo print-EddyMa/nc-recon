@@ -126,6 +126,11 @@ button { font: inherit; color: inherit }
 .before .tex { background-image: url("/assets/web/home/panel_before.webp") }
 .during .tex { background-image: url("/assets/web/home/panel_during.webp") }
 .after .tex { background-image: url("/assets/web/home/panel_after.webp") }
+.world video { background: center / cover no-repeat }
+.before video { background-image: url("/assets/web/clips/before.jpg") }
+.during video { background-image: url("/assets/web/clips/during.jpg") }
+.after video { background-image: url("/assets/web/clips/after.jpg") }
+[data-intro] .world .tex, [data-intro] .world video { background-image: none } /* the opening's pictures come down first */
 .before .tex::after { background: linear-gradient(180deg, rgba(6,24,74,.93) 0%, rgba(6,24,74,.74) 34%, rgba(6,24,74,.12) 66%) }
 .during .tex::after { background: linear-gradient(180deg, rgba(13,5,48,.9) 0%, rgba(13,5,48,.55) 34%, rgba(13,5,48,0) 66%) }
 .after .tex::after { background: linear-gradient(180deg, rgba(4,16,10,.9) 0%, rgba(4,16,10,.62) 34%, rgba(4,16,10,.05) 66%) }

@@ -122,7 +122,10 @@ export class Stage {
       gsap.fromTo(this.lead, { v: -2.6 }, { v: 0, duration: 2.6, ease: 'power3.out' }) // the globe takes over the turn
       done()
     }
+    // however slowly this device draws, or if it stops drawing, the page itself is never held back
+    const cap = setTimeout(() => it.leave(), 9000)
     it.onend = () => {
+      clearTimeout(cap)
       this.intro = null
       it.dispose()
       if (!this.move?.isActive()) Object.assign(this.view, this.pose(this.stop)) // the screen may have turned meanwhile

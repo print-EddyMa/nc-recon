@@ -36,7 +36,7 @@ if (/^#\/(ops|field|county|verify|conditions|help|record|check|index|sources)\b/
     if (sessionStorage.getItem("ncr:intro") && !/intro=1/.test(location.search)) return;
     sessionStorage.setItem("ncr:intro", "1");
     d.intro = "on";
-    window.ncrLate = setTimeout(function () { delete d.intro }, 2500);
+    window.ncrLate = setTimeout(function () { delete d.intro }, 3500);
   } catch (e) {}
 })(document.documentElement.dataset);
 </script>
@@ -86,19 +86,19 @@ if (/^#\/(ops|field|county|verify|conditions|help|record|check|index|sources)\b/
       <div class="tex"></div>
       <h2>Before</h2>
       <p>Every building on record: use, value and flood zone.</p>
-      <video src="/assets/web/clips/before.mp4" poster="/assets/web/clips/before.jpg" muted loop playsinline preload="none" aria-label="The county building baseline in the app"></video>
+      <video src="/assets/web/clips/before.mp4" muted loop playsinline preload="none" aria-label="The county building baseline in the app"></video>
     </article>
     <article class="world during">
       <div class="tex"></div>
       <h2>During</h2>
       <p>Every building rated on FEMA's damage levels, then confirmed by phone.</p>
-      <video src="/assets/web/clips/during.mp4" poster="/assets/web/clips/during.jpg" muted loop playsinline preload="none" aria-label="Before and after imagery in the app"></video>
+      <video src="/assets/web/clips/during.mp4" muted loop playsinline preload="none" aria-label="Before and after imagery in the app"></video>
     </article>
     <article class="world after">
       <div class="tex"></div>
       <h2>After</h2>
       <p>FEMA's damage packet, debris and reimbursement in one place.</p>
-      <video src="/assets/web/clips/after.mp4" poster="/assets/web/clips/after.jpg" muted loop playsinline preload="none" aria-label="The FEMA damage packet menu in the app"></video>
+      <video src="/assets/web/clips/after.mp4" muted loop playsinline preload="none" aria-label="The FEMA damage packet menu in the app"></video>
     </article>
   </section>
 

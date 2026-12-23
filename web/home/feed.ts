@@ -25,8 +25,13 @@ export function handoff(r: Report) {
   try { sessionStorage.setItem('ncr:assess', JSON.stringify(r)) } catch { /* private window */ }
 }
 
-/** the headline has to say North Carolina, and be about now, not an old storm */
-const here = (n: News) => /\bNorth Carolina|\bN\.?C\b|\b[WE]NC\b|\bCarolinas\b/i.test(n.title) && !/\b(remains|remnants|anniversary|years? (ago|after|later))\b/i.test(n.title)
+/** news about North Carolina, from the last three weeks: the headline names the state or a place in it,
+    and an address that carries its own date has to agree */
+const PLACE = /\bNorth Carolina|\bN\.?C\b|\b[WE]NC\b|\bCarolinas\b|\b(Asheville|Charlotte|Raleigh|Durham|Greensboro|Winston-Salem|Fayetteville|Wilmington|Boone|Hickory|Hendersonville|Swannanoa|Black Mountain|Chimney Rock|Lake Lure|Spruce Pine|Burnsville|Waynesville|Morganton|Lumberton|New Bern|Kinston|Goldsboro|Rocky Mount|Elizabeth City|Outer Banks|Hatteras|Rodanthe|Ocracoke|Triad|Triangle|High Country|Blue Ridge|Cape Fear|(Buncombe|Henderson|Haywood|Yancey|Mitchell|Avery|Watauga|Ashe|Rutherford|McDowell|Madison|Polk|Mecklenburg|Wake|Guilford|New Hanover|Brunswick|Carteret|Dare|Onslow) County)\b/i
+const here = (n: News) => {
+  const d = /\/(20\d\d)\/(\d\d?)\/(\d\d?)\//.exec(n.url)
+  return PLACE.test(n.title) && !(d && Date.now() - Date.UTC(+d[1], +d[2] - 1, +d[3]) > 21 * 864e5)
+}
 
 /** Storm reports and news, refreshed every 10 minutes; nothing shows while the server is off. */
 export function watch(show: (f: Feed) => void) {

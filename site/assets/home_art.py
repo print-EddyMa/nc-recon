@@ -58,10 +58,11 @@ B0, B1 = .5, 1.7
 SIZES = {"l": (70, 1700, 90), "m": (70, 1100, 80), "s": (40, 1000, 80)}
 
 
-def unroll(im, size, cx, cy, r, rot=0, k=1.0, kr=None, ry=None, sky=None):
+def unroll(im, size, cx, cy, r, px=None, rot=0, k=1.0, kr=None, ry=None, sky=None):
     """rot: which way in the source is up. k, kr: how much of the source fits along and
     across the edge. ry: the edge is an ellipse. sky: past the source it is black, else mirrored."""
-    a, px, _ = SIZES[size]
+    a, full, _ = SIZES[size]
+    px = px or full
     kr = kr or k
     w, h_ = int(2 * np.radians(a) * px), int((B1 - B0) * px)
     ph, b = np.meshgrid(np.radians(((np.arange(w) + .5) / w - .5) * 2 * a), B1 - (np.arange(h_) + .5) / px)
@@ -97,7 +98,8 @@ def shots():
     sun.paste((0, 0, 0), (0, 3920, 4096, 4096))        # the archive's caption line
     J = [                                              # intro.ts sets the order they play in
         ("moon", o("art002e009287.jpg"), dict(cx=2790, cy=3311, r=2691, rot=-3, sky=1), dict(black=.035, white=.62, gamma=.85, sat=.9)),
-        ("eclipse", o("AFRC2017-0233-007.jpg"), dict(cx=2572, cy=1672, r=674, k=1.4, sky=1), dict(black=.03, white=1, gamma=.95, sat=0, tint=(1, .98, .94))),
+        ("eclipse", o("AFRC2017-0233-007.jpg").filter(ImageFilter.MedianFilter(5)).filter(ImageFilter.GaussianBlur(1.6)),  # sensor grain, not detail
+          dict(cx=2572, cy=1672, r=674, k=1.4, sky=1), dict(black=.03, white=1, gamma=.95, sat=0, tint=(1, .98, .94))),
         ("dish", o("PIA26716.png"), dict(cx=980, cy=1782, r=914, ry=565), dict(black=.05, white=1, gamma=1.1)),
         ("pluto", o("pluto.jpg"), dict(cx=4037, cy=3963, r=3440, rot=-15, sky=1), dict(black=.02, white=1.05, gamma=1.15, sat=1.25)),
         ("io", o("io.jpg"), dict(cx=1598, cy=1597, r=1391, sky=1), dict(black=.02, white=1, gamma=1.25)),
@@ -109,7 +111,7 @@ def shots():
         ("richat", o("iss075e0275000.jpg"), dict(cx=4321, cy=2752, r=1505, rot=20, k=1.35), dict(black=.22, white=.82, gamma=1.35, sat=1.7)),
         ("enceladus", o("enceladus.jpg"), dict(cx=1935, cy=1907, r=1886, rot=-75, sky=1), dict(black=.03, white=1.05, gamma=1.5, sat=1.5)),
         ("storm", o("iss056e150297.jpg"), dict(cx=1937, cy=19305, r=19194, rot=.6, k=.105, kr=.2, sky=1), dict(black=.03, white=1, gamma=1.4, sat=1.2)),
-        ("night", o("iss058e005282.jpg"), dict(cx=5485, cy=11307, r=10350, rot=-12, k=.21, kr=.3, sky=1), dict(black=.05, white=.75, gamma=1.0, sat=1.1)),
+        ("night", o("iss058e005282.jpg").filter(ImageFilter.MedianFilter(3)), dict(cx=5485, cy=11307, r=10350, rot=-12, k=.21, kr=.3, sky=1), dict(black=.05, white=.75, gamma=1.0, sat=1.1)),
     ]
     only = os.environ.get("ONLY", "").split()
     for n, im, at, look in J:
@@ -121,7 +123,8 @@ def shots():
             kw = dict(at)
             if n == "moon" and z == "s":
                 kw["rot"] = -17                        # the rising Earth stays in a narrow frame
-            a, b, ph = unroll(im, z, **kw)
+            quick = z == "m" and n in ("venus", "io", "richat", "dish", "pluto", "jupiter")
+            a, b, ph = unroll(im, z, px=850 if quick else None, **kw)   # a tenth of a second each, blurred
             if n == "night":                        # the station's own solar panel, out of the sky
                 a *= 1 - np.clip((b - 1.09) / .05, 0, 1)[..., None] * np.clip((.1 - ph) / .3, 0, 1)[..., None]
             Image.fromarray((grade(a, **look) * 255 + .5).astype(np.uint8)).save(os.path.join(OUT, f"in_{n}_{z}.webp"), "WEBP", quality=SIZES[z][2], method=6)

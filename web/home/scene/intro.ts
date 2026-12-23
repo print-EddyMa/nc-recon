@@ -105,9 +105,9 @@ export class Intro {
       if (this.dead) t.dispose()
       else this.tex[i] = t
     }
-    const jobs = SHOTS.map((_, i) => get(i))
-    Promise.all(jobs).then(() => (this.all = true), () => {})
-    await Promise.all(jobs.slice(0, 2))
+    await Promise.all([get(0), get(1)])
+    // in the order they are needed; one that never comes ends the opening early
+    void Promise.all(SHOTS.slice(2).map((_, i) => get(i + 2))).then(() => (this.all = true), () => {})
   }
   warm(r: THREE.WebGLRenderer) {
     this.mat.uniforms.a.value = this.mat.uniforms.b.value = this.tex[0]
@@ -129,10 +129,10 @@ export class Intro {
   step(dt: number) {
     const s = dt > 0.1 ? 0.016 : dt // a hiccup holds the turn, it never skips a picture
     this.lit = Math.min(1, this.lit + s / 0.7)
-    if (this.leaving) this.leaving += s
+    if (this.leaving) this.leaving += Math.min(dt, 0.2)
     else if (this.t >= GATE && !this.all) {
       this.wait += s
-      if (this.wait > 2.4) this.leave()
+      if (this.wait > 3) this.leave()
     }
     if (this.all || this.t < GATE) this.t += s
     if (this.t > LENGTH - 0.35) this.land()
