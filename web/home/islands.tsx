@@ -33,7 +33,7 @@ function Live({ feed }: { feed: Feed }) {
     <>
       <div className="wrap live-head">
         <h2 id="live-h">Happening in North Carolina</h2>
-        <p><i className="dot" aria-hidden="true" />{feed.generated_utc ? ago(feed.generated_utc) : 'live'}</p>
+        <p>{feed.generated_utc ? ago(feed.generated_utc) : 'live'}</p>
       </div>
       {reports.length > 0 && <Reports reports={reports} />}
       {news.length > 0 && (

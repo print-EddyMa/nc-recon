@@ -77,8 +77,6 @@ button { font: inherit; color: inherit }
 .live { padding: clamp(64px, 8vw, 118px) 0 clamp(56px, 7vw, 100px) }
 .live-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 12px 30px }
 .live-head p { display: flex; align-items: center; gap: 10px; color: var(--ink-2); font-size: 15.5px }
-.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--signal); animation: pulse 2.2s infinite }
-@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255,90,31,.5) } 75%, 100% { box-shadow: 0 0 0 11px rgba(255,90,31,0) } }
 .log { --flood: #2A5FC4; --wind: #B0701A; --tornado: #C23B22; --other: #6B6558; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 34px clamp(34px, 5vw, 84px); margin-top: clamp(30px, 3.4vw, 50px); align-items: start }
 .log svg { display: block; width: 100%; height: auto; overflow: visible }
 .log path { fill: #EAE4D5; stroke: var(--paper); stroke-width: 1.6; stroke-linejoin: round; transition: fill-opacity .15s }
@@ -156,14 +154,11 @@ button { font: inherit; color: inherit }
 .beam { position: absolute; inset: 0; pointer-events: none }
 
 /* ---- the end ---- */
-footer { background: #000; color: var(--cream) }
-.end { position: relative; min-height: min(96vh, 860px); display: grid; place-items: end center; padding: 0 var(--pad) clamp(48px, 7vw, 92px); overflow: hidden; text-align: center }
-.end video { position: absolute; inset: 0; width: 100%; height: 72%; object-fit: contain }
-.end div { position: relative }
-.end .cta { margin-top: 26px }
+footer { background: var(--night); color: var(--cream) }
 .foot { padding-top: 30px; padding-bottom: 42px; border-top: 1px solid #24221d; font-size: 14.5px; line-height: 1.5; color: #A9A395 }
 .foot nav { display: flex; flex-wrap: wrap; gap: 6px 26px; color: var(--cream); margin-bottom: 18px }
 .foot nav a { padding: 6px 0; white-space: nowrap }
+.foot .gh { display: inline-flex; align-items: center; gap: 9px; margin-left: auto }
 .foot a:hover { text-decoration: underline; text-underline-offset: 3px }
 .foot p { max-width: 74em; margin-top: 6px }
 .foot p a { color: var(--cream-2); text-decoration: underline; text-underline-offset: 3px }
@@ -191,16 +186,16 @@ footer { background: #000; color: var(--cream) }
   .said { min-height: 0 }
   .log td, .log th { padding-right: 8px }
   .log th:first-child, .log td:first-child { width: 62px; padding-left: 6px } .log th:last-child, .log td:last-child { width: 58px }
+  .foot .gh { margin-left: 0 }
   .flow { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 62px }
   .flow ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px }
   .flow li { padding: 10px 12px; font-size: 14.5px }
   .hub { width: 84px; height: 84px; border-radius: 22px }
-  .end { min-height: 620px } .end video { height: 56% }
 }
 @media (max-width: 380px) { .brand span { display: none } }
 @media (max-height: 640px) and (min-width: 720px) { .hero h1 { font-size: 84px } .title { top: 14% } }
 @media (prefers-reduced-motion: reduce) {
-  .dot, .pin::before, .marquee-row { animation: none }
+  .pin::before, .marquee-row { animation: none }
   .marquee { overflow-x: auto } .marquee-row[aria-hidden] { display: none }
   .btn, .title, .pin, #stage { transition: none !important }
 }
