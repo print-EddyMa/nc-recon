@@ -8,6 +8,7 @@ import { Satellites } from './satellites'
 import { Valley } from './valley'
 
 const BASE = '/assets/web/home/'
+gsap.ticker.lagSmoothing(100, 16) // a hiccup holds the beat, it never skips a shot
 const FOV = 35
 /** how evenly lit, and how clear the sky is, at each stop */
 const AIR = { orbit: [0, 0], storm: [0.8, 0], state: [1, 1], street: [1, 1] } as const
@@ -78,8 +79,9 @@ export class Stage {
   async load(withIntro: boolean) {
     const jobs: Promise<unknown>[] = [this.earth.loadGlobe(this.w * this.dpr > 1100)]
     if (withIntro) {
-      this.intro = new Intro(this.tall)
-      jobs.push(this.intro.load(BASE, this.pics))
+      const it = new Intro(this.tall)
+      // a missing picture costs the opening, not the Earth
+      jobs.push(it.load(BASE, this.pics).then(() => { this.intro = it }, () => {}))
     }
     await Promise.all(jobs)
     if (this.intro) {
@@ -117,6 +119,7 @@ export class Stage {
       tl.kill()
       this.intro = null
       it.dispose()
+      Object.assign(this.view, this.pose('orbit')) // the screen may have turned meanwhile
       done()
     }
     let at = 0
