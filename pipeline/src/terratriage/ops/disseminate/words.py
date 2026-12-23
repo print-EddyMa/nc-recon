@@ -15,11 +15,13 @@ from zoneinfo import ZoneInfo
 EASTERN = ZoneInfo("America/New_York")
 CHANNEL = {"E1": "the photo classifier", "E2": "the before and after comparison", "E3": "field photos",
            "E4": "roof tarps", "E5": "flood depth", "E6": "ground change from lidar",
-           "H": "the storm footprint", "M1": "the NC Recon model"}
+           "H": "the storm footprint", "M1": "the NC Recon model", "M2": "the NC Recon flood model"}
 _REVIEW = (
     (r"LOW_CONFIDENCE_", "low confidence"),
     (r"UNCALIBRATED_SEVERE_CALL_", "every Major or Destroyed call is checked by a person"),
     (r"NOT_ASSESSED_NO_FOOTPRINT", "no building outline to read"),
+    (r"DAMAGED_LEVEL_NOT_SET", "damaged, and a person needs to set the level"),
+    (r"POSSIBLE_DAMAGE_", "called undamaged, with some signs of damage"),
     (r"NONADJACENT_", "the evidence disagrees"),
     (r"PREDICTION_SET_", "more than one level is likely"),
     (r"ROOF_UNDER_CANOPY_", "trees over the roof"),
@@ -36,7 +38,8 @@ _MISSING = {
     "POSSIBLE_CLOUD": "cloud or haze over the roof",
     "NO_POST_EVENT_LIDAR": "no lidar flown after the event",
     "LIDAR_UNAVAILABLE": "lidar was not available",
-    "REPLACED_BY_M1": None,
+    "REPLACED_BY_M": None,
+    "M2_OFF": None,
 }
 
 

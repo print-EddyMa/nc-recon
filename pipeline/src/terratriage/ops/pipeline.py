@@ -302,6 +302,8 @@ def run_area(area: str, *, limit: int | None = None, night: bool = True,
     # mode (context_rules.yaml channels.M1.mode: off | alongside | replace)
     m1, m1_mode, m1_reason = m1_for_area(applicable, pre_info.path, post_info.path,
                                          [shapely_transform(to_r, st.footprint_ll) for st in structs], warnings)
+    m2, m2_reason = m2_for_area(applicable, ev.state, pre_info.path, post_info.path,
+                                [shapely_transform(to_r, st.footprint_ll) for st in structs], warnings)
     if missing:
         warnings.append(f"{len(missing)} NSI structure points have no footprint in any source "
                         "(not assessed from imagery; listed in the run manifest)")
@@ -400,6 +402,7 @@ def run_area(area: str, *, limit: int | None = None, night: bool = True,
             hm = hazard_prior.measure(hctx, shapely_transform(to_m, st.footprint_ll), (cx, cy))
             chs.append(hazard_prior.channel(hctx, hm))
         add_m1(chs, None if m1 is None else m1[i], m1_mode, m1_reason)
+        add_m2(chs, None if m2 is None else m2[i], m2_reason)
         v = decide(chs, T=T_fusion, qhat=qhat, extra_reasons=list(ev_b.reasons),
                    calibrated=T is not None and T_fusion is not None)
         ring = [[round(x, 7), round(y, 7)] for x, y in st.footprint_ll.exterior.coords]
@@ -659,6 +662,47 @@ def add_m1(chs: list, pred: dict | None, mode: str, reason: str) -> None:
         for k, c in enumerate(chs):
             if c.id == "E1":
                 chs[k] = channels.Channel("E1", False, unavailable_reason="REPLACED_BY_M1")
+    chs.append(m)
+
+
+def m2_for_area(applicable: set[str], state: str | None, pre_path: str, post_path: str,
+                footprints_raster_crs: list, warnings: list[str]) -> tuple[list | None, str]:
+    """Score every building with the flood and landslide model. Like M1, missing
+    weights or any error leave it unavailable and never cost the assessment."""
+    cfg = rules()["channels"].get("M2") or {}
+    if "M2" not in applicable or state not in (cfg.get("states") or []):
+        return None, "NOT_APPLICABLE_FOR_HAZARD"
+    if str(cfg.get("mode", "off")).lower() != "replace":
+        return None, "M2_OFF"
+    try:
+        from .model import flood as fm
+
+        preds = fm.predict(fm.load(), pre_path, post_path, footprints_raster_crs)
+    except FileNotFoundError as ex:
+        warnings.append(f"flood model (M2) unavailable: weights not found ({ex})")
+        return None, "M2_WEIGHTS_MISSING"
+    except Exception as ex:  # noqa: BLE001 - secondary source
+        warnings.append(f"flood model (M2) unavailable: {str(ex)[:160]}")
+        return None, "M2_UNAVAILABLE"
+    warnings.append(f"flood model (M2): {sum(p is not None for p in preds)} of {len(preds)} buildings scored")
+    return preds, ""
+
+
+def add_m2(chs: list, pred: dict | None, reason: str) -> None:
+    """Append this building's M2 channel. Where it produced a call it stands in
+    for the photo classifier (E1), and pixel change (E2) is kept but has no vote."""
+    if reason:
+        chs.append(channels.Channel("M2", False, unavailable_reason=reason))
+        return
+    from .model.flood import channel
+
+    m = channel(pred)
+    if m.available:
+        for k, c in enumerate(chs):
+            if c.id == "E1":
+                chs[k] = channels.Channel("E1", False, unavailable_reason="REPLACED_BY_M2")
+            elif c.id == "E2" and c.available:
+                c.weight = 0.0
     chs.append(m)
 
 

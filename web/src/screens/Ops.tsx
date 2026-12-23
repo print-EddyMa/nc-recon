@@ -1176,6 +1176,8 @@ function reviewWhy(code: string): string {
   if (code.startsWith("NONADJACENT")) return "the evidence points to two very different levels";
   if (code.startsWith("PREDICTION_SET")) return "several levels are still possible";
   if (code.startsWith("NOT_ASSESSED")) return "no building outline, so the imagery was not read";
+  if (code.startsWith("DAMAGED_LEVEL_NOT_SET")) return "looks damaged: set the level";
+  if (code.startsWith("POSSIBLE_DAMAGE")) return "some signs of damage";
   if (code.startsWith("KEY_CHANNEL")) return "part of the usual evidence was missing";
   return code.replace(/_/g, " ").toLowerCase();
 }
@@ -1906,6 +1908,7 @@ const EVIDENCE: Record<string, string> = {
   E6: "Ground change (lidar)",
   H: "Storm footprint",
   M1: "NC Recon damage model",
+  M2: "NC Recon flood model",
 };
 function evidenceSays(e: OpsProps["evidence"][number]): string {
   if (!e.available) {
@@ -1917,6 +1920,11 @@ function evidenceSays(e: OpsProps["evidence"][number]): string {
     if (why.startsWith("NOT_APPLICABLE")) return "does not apply to this hazard";
     if (why.startsWith("IMAGE_NODATA")) return "photo is missing here";
     return "not available";
+  }
+  if (e.id === "M2") {
+    const o = (e.detail as { outcomes?: Record<string, number> } | undefined)?.outcomes;
+    const best = o && Object.entries(o).sort((a, b) => b[1] - a[1])[0];
+    if (best) return `${{ no_damage: "no damage", damaged: "damaged", destroyed: "destroyed" }[best[0]] ?? best[0]}, ${Math.round(best[1] * 100)}%`;
   }
   const l = e.likelihood ?? [];
   const top = Math.max(...l, 0);
