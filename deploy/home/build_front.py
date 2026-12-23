@@ -100,7 +100,8 @@ def write_headers(dist: str) -> None:
         if not os.path.exists(os.path.join(folder, "index.html")):
             continue
         hashes = " ".join(guard.inline_script_hashes(folder))
-        page = ("default-src 'self'; script-src 'self' " + hashes + "; style-src 'self' 'unsafe-inline'; "
+        # Cloudflare Web Analytics, which Cloudflare adds to pages itself, may run on these two only
+        page = ("default-src 'self'; script-src 'self' https://static.cloudflareinsights.com " + hashes + "; style-src 'self' 'unsafe-inline'; "
                 "font-src 'self'; img-src 'self' data:" + (" https://www.bing.com" if folder == dist else "") +
                 "; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
                 "form-action 'self'; object-src 'none'; upgrade-insecure-requests")

@@ -268,6 +268,7 @@ function History({ fips, name }: { fips: string; name: string }) {
               </div>
               {!!shown.inspections?.length && (
                 <Table
+                  fit
                   head={["Disaster", "Inspected", "Affected", "Minor", "Major", "Destroyed"]}
                   rows={shown.inspections.slice(0, 6).map((r) => {
                     const d = shown.declarations?.find((x) => x.disasterNumber === r.disasterNumber);
@@ -459,15 +460,15 @@ function Money({ v, edit, onSave }: { v: number | null; edit: boolean; onSave: (
   );
 }
 
-function Table({ head, rows, empty }: { head: string[]; rows: ReactNode[][]; empty: string }) {
+function Table({ head, rows, empty, fit }: { head: string[]; rows: ReactNode[][]; empty: string; /** short numbers: fits a phone without scrolling */ fit?: boolean }) {
   if (!rows.length) return <p className="mt-2 text-sm text-ink-dim">{empty}</p>;
   return (
     <div className="mt-2 overflow-x-auto">
-      <table className="tnum w-full min-w-[560px] text-[13px]">
+      <table className={`tnum w-full text-[13px] ${fit ? "max-sm:text-xs" : "min-w-[560px]"}`}>
         <thead>
           <tr className="text-left text-xs text-ink-faint">
             {head.map((h, i) => (
-              <th key={i} className="pb-1 pr-3 font-medium">
+              <th key={i} className={`pb-1 font-medium ${fit ? "pr-1.5 max-sm:text-[11px] sm:pr-3" : "pr-3"}`}>
                 {h}
               </th>
             ))}
@@ -477,7 +478,7 @@ function Table({ head, rows, empty }: { head: string[]; rows: ReactNode[][]; emp
           {rows.map((r, i) => (
             <tr key={i} className="border-t border-line align-top">
               {r.map((c, j) => (
-                <td key={j} className="py-1.5 pr-3 text-ink">
+                <td key={j} className={`py-1.5 text-ink ${fit ? "pr-1.5 sm:pr-3" : "pr-3"}`}>
                   {c}
                 </td>
               ))}
