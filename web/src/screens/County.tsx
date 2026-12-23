@@ -188,7 +188,7 @@ function Baseline({ me, startFips }: { me: Me; startFips?: string }) {
           )}
           {rows && !b && (
             <div className="mt-3 rounded border border-line p-3 text-sm text-ink-dim">
-              <p>This county&apos;s buildings are not loaded yet. Loading them means every field report starts with a building and a value.</p>
+              <p>Buildings not loaded yet.</p>
               {me.role === "admin" && (
                 <Button
                   variant="primary"
@@ -212,7 +212,7 @@ function Baseline({ me, startFips }: { me: Me; startFips?: string }) {
               )}
             </div>
           )}
-          <History fips={fips} name={name ?? ""} />
+          <History fips={fips} />
         </section>
       )}
 
@@ -238,7 +238,7 @@ function Baseline({ me, startFips }: { me: Me; startFips?: string }) {
 
 // Past disasters for one county from OpenFEMA: declarations, what FEMA's inspectors
 // found, and flood insurance claims.
-function History({ fips, name }: { fips: string; name: string }) {
+function History({ fips }: { fips: string }) {
   const [h, setH] = useState<CountyHistory | null | "none">(null);
   useEffect(() => {
     let live = true;
@@ -287,9 +287,8 @@ function History({ fips, name }: { fips: string; name: string }) {
                 />
               )}
               <p className="text-xs text-ink-faint">
-                {name} County. Sources: OpenFEMA declarations, Individuals and Households Program inspections, NFIP
-                claims. Counts under {shown.suppression_min_cell} are withheld. Levels are read from inspection
-                fields by NC Recon, not assigned by FEMA.
+                OpenFEMA records. Counts under {shown.suppression_min_cell} are withheld. NC Recon derives the levels from
+                FEMA inspection fields.
               </p>
             </div>
           )}
@@ -365,7 +364,7 @@ function Recovery({ me }: { me: Me }) {
       </div>
 
       {!incident && <p className="mt-4 text-sm text-ink-dim">
-          Each incident keeps its debris loads and FEMA Public Assistance projects, and downloads as Excel.
+          Choose an incident or start one.
         </p>}
       {incident && !data && <div className="skel mt-4 h-24" />}
       {incident && data && (

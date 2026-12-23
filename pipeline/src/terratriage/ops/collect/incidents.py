@@ -81,6 +81,12 @@ def _iso(d: datetime) -> str:
     return d.strftime("%Y-%m-%dT%H:%MZ")
 
 
+def _place(city: str) -> str:
+    """The Weather Service writes "1 E ANDREWS" or "2 SSW Lake Lure": the town is enough."""
+    t = re.sub(r"^\d+(\.\d+)?\s+[NSEW]{1,3}\s+", "", city.strip())
+    return t.title() if t.isupper() else t
+
+
 # --------------------------------------------------------------------------- #
 def storm_reports(state: str = "NC", days: int = 21) -> list[dict[str, Any]]:
     """Damage reports grouped by county and hazard, strongest first."""
@@ -102,7 +108,7 @@ def storm_reports(state: str = "NC", days: int = 21) -> list[dict[str, Any]]:
         lat = sum(float(r["lat"]) for r in reps) / n
         latest = reps[0].get("valid") or ""
         first = reps[-1].get("valid") or latest
-        places = sorted({r.get("city") for r in reps if r.get("city")})[:3]
+        places = sorted({_place(r["city"]) for r in reps if r.get("city")})[:3]
         remark = next((r.get("remark") for r in reps if (r.get("remark") or "").strip()), "") or ""
         out.append({
             "kind": "reports", "hazard": hz, "county": county, "count": n,
@@ -208,6 +214,28 @@ def _publisher_link(link: str) -> str:
     return u if u.startswith("https://") else link
 
 
+# a headline has to name North Carolina or a place in it: the searches also return
+# other states' storms and stories that only quote a Carolina reporter
+_NC_PLACE = re.compile(r"\bNorth Carolina|\bN\.?C\b|\b[WE]NC\b|\bCarolinas\b|\b(Asheville|Charlotte|Raleigh|Durham|Greensboro|Winston-Salem|Fayetteville|Wilmington|Boone|Hickory|Hendersonville|Swannanoa|Black Mountain|Chimney Rock|Lake Lure|Spruce Pine|Burnsville|Waynesville|Morganton|Lumberton|New Bern|Kinston|Goldsboro|Rocky Mount|Elizabeth City|Outer Banks|Hatteras|Rodanthe|Ocracoke|Triad|Triangle|High Country|Blue Ridge|Cape Fear|(Buncombe|Henderson|Haywood|Yancey|Mitchell|Avery|Watauga|Ashe|Rutherford|McDowell|Madison|Polk|Mecklenburg|Wake|Guilford|New Hanover|Brunswick|Carteret|Dare|Onslow) County)\b", re.I)
+_URL_DATE = re.compile(r"/(20\d\d)/(\d\d?)/(\d\d?)/")
+
+
+# other states have a Burke or a Jackson County too: a county alone counts when a
+# North Carolina newsroom wrote the headline
+_NC_OUTLET = re.compile(r"\b(WBTV|WLOS|WRAL|WSOC|WCNC|WXII|WNCT|WITN|WECT|WWAY|WGHP|FOX8|WFMY|WTVD|ABC11|WNCN|CBS17|WCTI|WHKY"
+                        r"|Charlotte Observer|News (?:&|and) Observer|Citizen[- ]Times|Blue Ridge Public Radio|WFAE|WUNC"
+                        r"|Watauga Democrat|StarNews|Carolina Public Press|NC Newsline)", re.I)
+
+
+def _in_nc(title: str, url: str, cutoff: str, outlet: str = "") -> bool:
+    """About North Carolina, and any date in the publisher's address agrees
+    (search feeds re-date old stories)."""
+    if not (_NC_PLACE.search(title) or (_COUNTY_RE.search(title) and _NC_OUTLET.search(outlet))):
+        return False
+    m = _URL_DATE.search(url)
+    return not m or f"{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d}" >= cutoff
+
+
 def news(state_name: str = "North Carolina", days: int = 21, limit: int = 16) -> list[dict[str, Any]]:
     """Headlines from Bing News (with a thumbnail) and Google News, merged:
     title, outlet, date, link and, where Bing has one, an image. Never article text."""
@@ -242,7 +270,7 @@ def news(state_name: str = "North Carolina", days: int = 21, limit: int = 16) ->
         key = re.sub(r"[^a-z0-9]+", " ", title.lower())[:60]
         low = title.lower()
         hz = next((h for w, h in NEWS_WORDS if w in low), None)
-        if not hz or key in seen:
+        if not hz or key in seen or not _in_nc(title, it["url"], cutoff, it["outlet"]):
             continue
         try:
             date = parsedate_to_datetime(it["date"]).strftime("%Y-%m-%d")

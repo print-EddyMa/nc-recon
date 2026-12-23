@@ -167,7 +167,7 @@ export function useMapLibre({
     map.on("style.load", () => neutralRoads(map));
     map.once("idle", () => setDrawn(true));
     map.on("load", () => {
-      drawnTimer = setTimeout(() => setDrawn(true), 4000);
+      drawnTimer = setTimeout(() => setDrawn(true), 500); // "load" already means one full picture
       addBuildingDepth(map);
       // MapLibre's `compact: true` still starts EXPANDED - "compact" only
       // means "has a collapse toggle", not "starts collapsed" (see

@@ -243,19 +243,12 @@ function Console() {
           className="flex min-h-6 shrink-0 items-center gap-x-4 border-t border-line bg-surface px-3 py-0.5 text-[12px] text-ink-dim md:min-h-7 md:px-4 md:py-1"
         >
           <Disclaimer />
-          <span className="ml-auto hidden shrink-0 items-center gap-1.5 md:inline-flex">
-            {API_URL ? (
-              <>
-                <span className="h-1.5 w-1.5 rounded-full bg-st-ok" aria-hidden />
-                Assessment service connected
-              </>
-            ) : (
-              <>
-                <span className="h-1.5 w-1.5 rounded-full bg-st-unknown" aria-hidden />
-                No assessment service connected
-              </>
-            )}
-          </span>
+          {!API_URL && (
+            <span className="ml-auto hidden shrink-0 items-center gap-1.5 md:inline-flex">
+              <span className="h-1.5 w-1.5 rounded-full bg-st-unknown" aria-hidden />
+              No assessment service connected
+            </span>
+          )}
         </footer>
         <PhoneTabs screen={screen} go={go} />
       </div>

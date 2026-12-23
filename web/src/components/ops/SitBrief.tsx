@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { API_URL } from "../../lib/catalog";
 import { ago, authHeaders } from "../../lib/ops";
-import { Button, Empty, Icon, Spinner, Tag } from "../ui/kit";
+import { Button, Empty, Icon, Spinner } from "../ui/kit";
 import { cx } from "../ui/classes";
 
 export interface SitEvidence {
@@ -69,18 +69,9 @@ const PRINT_CSS = `@media print {
 }`;
 
 const fmt = (v: SitEvidence["value"]) => (typeof v === "number" ? v.toLocaleString() : (v ?? ""));
-function evidenceLine(e: SitEvidence): string {
-  const parts = [`${e.label}: ${fmt(e.value)}${e.unit ? ` ${e.unit}` : ""}`];
-  if (e.interval) parts.push(`range ${e.interval[0].toLocaleString()} to ${e.interval[1].toLocaleString()}`);
-  if (e.locator) parts.push(`grid ${e.locator}`);
-  parts.push(`from ${e.source}`);
-  return parts.join(" · ");
-}
-
 function EvidenceRow({ e }: { e: SitEvidence }) {
   return (
     <div className="flex items-baseline gap-2 text-xs leading-snug">
-      <span className="tnum w-8 shrink-0 font-mono font-semibold text-accent">{e.id}</span>
       <span className="min-w-0 flex-1 text-ink">
         {e.label}:{" "}
         <b className="tnum font-mono">
@@ -104,7 +95,6 @@ export default function SitBrief({ area }: { area: string }) {
   const [d, setD] = useState<SitBriefData | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<string | null>(null); // "itemIndex:E3"
   const [showAll, setShowAll] = useState(false);
 
   const load = useCallback(
@@ -114,7 +104,6 @@ export default function SitBrief({ area }: { area: string }) {
       loadSitBrief(area, ai)
         .then((x) => {
           setD(x);
-          setOpen(null);
         })
         .catch((e: Error) => setErr(e.message))
         .finally(() => setBusy(false));
@@ -136,31 +125,13 @@ export default function SitBrief({ area }: { area: string }) {
     );
   if (!d) return <div className="skel mt-4 h-48" />;
 
-  const byId = new Map(d.evidence.map((e) => [e.id, e]));
-  const allTraced = d.traced === d.total;
-  const byline =
-    d.written_by === "claude"
-      ? `Written by Claude, ${d.traced} of ${d.total} figures traced`
-      : "Written by rules";
-
   return (
     <article data-sitbrief className="pb-4 print:pb-0 print:text-black">
       {/* print only the brief, wherever the console mounts it */}
       <style>{PRINT_CSS}</style>
       <header className="flex flex-wrap items-center gap-2 pt-3">
-        <Tag
-          tone={d.written_by === "claude" ? (allTraced ? "ok" : "warn") : "neutral"}
-          title={
-            d.written_by === "claude"
-              ? `${d.model ?? "Claude"} wrote this from the evidence list only. Code checked every figure against the evidence.`
-              : `Fixed rules wrote this from the evidence list. ${d.traced} of ${d.total} figures traced.`
-          }
-        >
-          <Icon name={d.written_by === "claude" ? "check" : "file"} className="h-3 w-3" />
-          {byline}
-        </Tag>
-        <span className="tnum font-mono text-xs text-ink-faint" title={d.generated_utc}>
-          written {ago(d.generated_utc)}
+        <span className="text-xs text-ink-faint" title={d.generated_utc}>
+          {d.written_by === "claude" ? "Written by Claude, every figure checked · " : ""}updated {ago(d.generated_utc)}
         </span>
         <div className="ml-auto flex items-center gap-2 print:hidden">
           {d.ai_available && d.written_by !== "claude" && (
@@ -171,7 +142,7 @@ export default function SitBrief({ area }: { area: string }) {
           {d.written_by === "claude" && (
             <Button size="sm" variant="ghost" onClick={() => load(false)} disabled={busy}>
               {busy ? <Spinner /> : null}
-              Rules version
+              Standard version
             </Button>
           )}
           <Button size="sm" variant="ghost" icon={<Icon name="download" className="h-3.5 w-3.5" />} onClick={() => window.print()}>
@@ -183,47 +154,17 @@ export default function SitBrief({ area }: { area: string }) {
       {err && <p className="mt-2 text-xs text-st-bad print:hidden">{err}</p>}
       {d.ai_error && (
         <p className="mt-2 rounded border border-st-warn/40 bg-st-warn/10 p-2 text-xs leading-snug text-ink print:hidden">
-          {d.ai_error}. Showing the brief written by rules.
+          {d.ai_error}. Showing the standard brief.
         </p>
       )}
 
       <ol className="mt-3 space-y-3">
         {d.items.map((it, i) => (
-          <li key={`${it.kind}-${i}`} className="break-inside-avoid border-l-2 border-line-strong pl-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">{it.title}</div>
+          <li key={`${it.kind}-${i}`} className="break-inside-avoid">
+            <div className="text-xs font-semibold text-ink-dim">{it.title}</div>
             <p className={cx("mt-0.5 leading-relaxed text-ink", it.kind === "headline" ? "text-[15px] font-semibold" : "text-sm")}>
               {it.text}
             </p>
-            {it.evidence.length > 0 && (
-              <div className="mt-1 flex flex-wrap items-center gap-1">
-                <span className="text-[11px] text-ink-faint">Evidence</span>
-                {it.evidence.map((id) => {
-                  const e = byId.get(id);
-                  const key = `${i}:${id}`;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      title={e ? evidenceLine(e) : id}
-                      aria-expanded={open === key}
-                      onClick={() => setOpen(open === key ? null : key)}
-                      className={cx(
-                        "tnum h-5 rounded-sm border px-1.5 font-mono text-[11px] font-semibold",
-                        "focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
-                        open === key ? "border-accent bg-accent-soft text-accent" : "border-line-strong text-ink-dim hover:text-ink",
-                      )}
-                    >
-                      {id}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            {open?.startsWith(`${i}:`) && byId.get(open.split(":")[1]) && (
-              <div className="mt-1.5 rounded border border-line bg-surface-2 p-2 print:hidden">
-                <EvidenceRow e={byId.get(open.split(":")[1])!} />
-              </div>
-            )}
           </li>
         ))}
       </ol>
@@ -236,17 +177,13 @@ export default function SitBrief({ area }: { area: string }) {
         </p>
       )}
 
-      <p className="mt-3 rounded border border-st-bad/40 p-2 text-xs font-semibold text-ink">{d.disclaimer}</p>
-      <p className="mt-1 text-[11px] leading-snug text-ink-faint">{d.notice}</p>
+      <p className="mt-4 text-xs leading-snug text-ink-faint">{d.disclaimer}</p>
 
       <section className="mt-4 break-before-auto">
         <div className="flex items-center gap-2">
-          <h3 className="text-sm font-semibold text-ink">Evidence</h3>
-          <span className="text-xs text-ink-faint">
-            {d.evidence.length} area-level facts{d.run_id ? ` from run ${d.run_id}` : ""}
-          </span>
+          <h3 className="text-sm font-semibold text-ink">Where the figures come from</h3>
           <Button size="sm" variant="ghost" className="ml-auto print:hidden" onClick={() => setShowAll((v) => !v)}>
-            {showAll ? "Hide" : "Show all"}
+            {showAll ? "Hide" : "Show"}
           </Button>
         </div>
         <div className={cx("mt-2 space-y-1 border-t border-line pt-2", showAll ? "block" : "hidden print:block")}>

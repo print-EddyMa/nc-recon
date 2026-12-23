@@ -16,9 +16,9 @@ export function AlphaEarthToggle({
 }) {
   const s = data?.summary;
   const y = s?.years;
-  const label = y ? `AlphaEarth change (${y.before} to ${y.after})` : "AlphaEarth change (2023 to 2025)";
+  const label = y ? `Land change ${y.before} to ${y.after}` : "Land change 2023 to 2025";
   return (
-    <div className="panel relative z-20 mt-2 max-w-[22rem] p-1.5 pr-2.5 text-xs">
+    <div className="py-1 text-xs">
       <label className="inline-flex cursor-pointer items-center gap-1.5 text-ink-dim" title="Area-level triage layer; never used as a building's damage evidence">
         <input
           type="checkbox"
@@ -36,7 +36,7 @@ export function AlphaEarthToggle({
       {on && s?.available && (
         <details className="group mt-1">
           <summary className="cursor-pointer list-none text-ink-faint [&::-webkit-details-marker]:hidden">
-            Triage only, not damage evidence <span className="underline decoration-dotted">info</span>
+            <span className="underline decoration-dotted">What this shows</span>
           </summary>
           <div className="mt-1 max-h-36 space-y-1 overflow-y-auto pr-1 text-ink-faint">
             <p>

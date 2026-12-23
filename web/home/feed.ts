@@ -25,14 +25,6 @@ export function handoff(r: Report) {
   try { sessionStorage.setItem('ncr:assess', JSON.stringify(r)) } catch { /* private window */ }
 }
 
-/** news about North Carolina, from the last three weeks: the headline names the state or a place in it,
-    and an address that carries its own date has to agree */
-const PLACE = /\bNorth Carolina|\bN\.?C\b|\b[WE]NC\b|\bCarolinas\b|\b(Asheville|Charlotte|Raleigh|Durham|Greensboro|Winston-Salem|Fayetteville|Wilmington|Boone|Hickory|Hendersonville|Swannanoa|Black Mountain|Chimney Rock|Lake Lure|Spruce Pine|Burnsville|Waynesville|Morganton|Lumberton|New Bern|Kinston|Goldsboro|Rocky Mount|Elizabeth City|Outer Banks|Hatteras|Rodanthe|Ocracoke|Triad|Triangle|High Country|Blue Ridge|Cape Fear|(Buncombe|Henderson|Haywood|Yancey|Mitchell|Avery|Watauga|Ashe|Rutherford|McDowell|Madison|Polk|Mecklenburg|Wake|Guilford|New Hanover|Brunswick|Carteret|Dare|Onslow) County)\b/i
-const here = (n: News) => {
-  const d = /\/(20\d\d)\/(\d\d?)\/(\d\d?)\//.exec(n.url)
-  return PLACE.test(n.title) && !(d && Date.now() - Date.UTC(+d[1], +d[2] - 1, +d[3]) > 21 * 864e5)
-}
-
 /** Storm reports and news, refreshed every 10 minutes; nothing shows while the server is off. */
 export function watch(show: (f: Feed) => void) {
   const pull = async (tries: number) => {
@@ -44,7 +36,7 @@ export function watch(show: (f: Feed) => void) {
       const f: Feed = {
         generated_utc: d.generated_utc,
         reports: (d.reports ?? []).filter((x: Report) => Date.now() - Date.parse(x.date) < 21 * 864e5),
-        news: (d.news ?? []).filter(here).slice(0, 12),
+        news: (d.news ?? []).slice(0, 12),
       }
       if (f.reports.length || f.news.length) show(f)
     } catch { /* offline: the section stays hidden */ }

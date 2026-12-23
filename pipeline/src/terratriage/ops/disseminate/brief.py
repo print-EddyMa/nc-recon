@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 
 from .. import DISCLAIMER, OPS_OUT
 from ..analyze.classes import FEMA, FEMA_LABEL
+from . import words
 from .exports import COLORS
 
 
@@ -63,7 +64,7 @@ def brief(area: str) -> str:
     sev_lo = sum((rng.get(c) or [0, 0])[0] for c in ("major", "destroyed"))
     sev_hi = sum((rng.get(c) or [0, 0])[1] for c in ("major", "destroyed"))
     assessed = P["n_structures"] - P["not_assessed"]["total"]
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    now = words.when(datetime.now(timezone.utc))
     # operational area ids end in a random 4-hex suffix ("marion_df23"): not part of the name
     stem = re.sub(r"_[0-9a-f]{4}$", "", area) if P["aoi"].get("role") == "OPS" else area
     name = P["aoi"].get("name") or stem.replace("_", " ").title()
@@ -72,8 +73,8 @@ def brief(area: str) -> str:
     county = P["aoi"].get("county") or county_of(f["properties"].get("cbfips_2010") for f in fc["features"])
     where = html.escape(f"{name} ({county} Co.)" if county else name)
     bluf = (f"{where}: about <b>{round(sev)}</b> of {assessed:,} assessed "
-            f"structures are likely Major or Destroyed (80% range {sev_lo}-{sev_hi}). "
-            f"{P['n_needs_review']:,} calls need human verification before use.")
+            f"structures are likely Major or Destroyed (80% range {sev_lo} to {sev_hi}). "
+            f"{P['n_needs_review']:,} calls still need a person to check them.")
     if not fc["features"]:
         bluf = (f"{where}: <b>no structures</b> were found in this area in FEMA USA Structures, "
                 "OpenStreetMap or the USACE National Structure Inventory, so there is nothing to assess. "
@@ -82,41 +83,45 @@ def brief(area: str) -> str:
         d = imp["expected_displaced"]
         ua = imp.get("unassessed_residential") or {}
         bluf += (f" Roughly <b>{round(d['median'])}</b> people may be displaced "
-                 f"({round(d['p10'])}-{round(d['p90'])}) from assessed homes; another "
-                 f"{ua.get('structures', 0)} homes (~{round(ua.get('occupants_nsi', 0))} residents) could not be "
-                 "assessed. Seasonal homes are " + ("not " if "UNADJUSTED" in imp["occupancy_adjustment"] else "")
-                 + "adjusted for.")
+                 f"({round(d['p10'])} to {round(d['p90'])}). Another "
+                 f"{ua.get('structures', 0)} homes with about {round(ua.get('occupants_nsi', 0))} residents could not "
+                 "be assessed."
+                 + (" Seasonal homes are counted as occupied." if "UNADJUSTED" in imp["occupancy_adjustment"] else ""))
     rows = "".join(
         f'<tr><td><span class="sw" style="background:{COLORS[c]}"></span>{FEMA_LABEL[c]}</td>'
-        f'<td class="n">{round(ec[c])}</td><td class="n">{"-".join(map(str, rng.get(c, [])))}</td></tr>'
+        f'<td class="n">{round(ec[c])}</td><td class="n">{" to ".join(map(str, rng.get(c, [])))}</td></tr>'
         for c in FEMA)
     tracts = ""
     if imp:
         tracts = "".join(
             f'<tr><td>{html.escape((t.get("location") or t["tract"]).split(";")[0])}</td>'
-            f'<td class="n">{t["expected_displaced"]}</td><td class="n">'
-            f'{"n/a" if t["svi_percentile"] is None else f"{t["svi_percentile"]:.2f}"}</td>'
-            f'<td class="n">{t["need_index"] if t["need_index"] is not None else "n/a"}</td></tr>'
+            f'<td class="n">{round(t["expected_displaced"])}</td><td class="n">'
+            f'{"unknown" if t["svi_percentile"] is None else f"{round(100 * t["svi_percentile"])}%"}</td></tr>'
             for t in imp["tracts"][:6])
-    gaps = [html.escape(w) for w in P.get("warnings", [])] + [html.escape(r) for r in P["pair_context"]["reasons"]]
+    gaps = [html.escape(w) for w in map(words.pair, P["pair_context"]["reasons"]) if w]
+    gaps += [html.escape(w) for w in map(words.warning, P.get("warnings", [])) if w]
     unavail: dict[str, int] = {}
     for f in fc["features"]:
         for k, v in (f["properties"].get("evidence_unavailable") or {}).items():
-            unavail[f"{k}: {v}"] = unavail.get(f"{k}: {v}", 0) + 1
-    gaps += [f"{html.escape(k)} ({n:,} structures)" for k, n in sorted(unavail.items(), key=lambda kv: -kv[1])[:6]]
+            w = words.missing(k, v)
+            if w and k != "ALL":  # buildings with no outline are already counted above
+                unavail[w] = unavail.get(w, 0) + 1
+    gaps += [f"{html.escape(k[:1].upper() + k[1:])} ({n:,} buildings)"
+             for k, n in sorted(unavail.items(), key=lambda kv: -kv[1])[:5]]
     srcs = []
     prov = P.get("provenance") or {}
     for i in prov.get("imagery", []):
-        srcs.append(f"Imagery ({i.get('role')}): {html.escape(str(i.get('source')))}, "
-                    f"{html.escape(str(i.get('acquired_utc') or i.get('date_label') or i.get('dataset_version') or ''))}")
+        label = str(i.get("date_label") or i.get("acquired_utc") or "").split(" (")[0].split(";")[0]
+        srcs.append(f"{'Before' if i.get('role') == 'pre' else 'After'} photo: {html.escape(words.source(i.get('source')))}, "
+                    f"{html.escape(words.dates(label) if label[:4].isdigit() and '..' in label or label[4:5] == '-' and label[7:8] == '-' else label.replace(' program cycle', ''))}")
     for fsrc in prov.get("footprints", []):
-        srcs.append(f"Footprints: {html.escape(fsrc['source'])} ({fsrc.get('count')})")
+        srcs.append(f"Building outlines: {html.escape(fsrc['source'].split(' (')[0])} ({fsrc.get('count')})")
     st = prov.get("structures") or {}
     if st:
-        srcs.append(f"Structure attributes: {html.escape(st.get('source', ''))} ({html.escape(str(st.get('dataset_version')))})")
-    srcs.append(f"Declaration: {', '.join(P['event']['declarations'])} (OpenFEMA), incident began {P['event']['incident_begin']}")
-    srcs.append(f"Run {P['run_id']}, generated {P['generated_utc']}")
-    calib = "uncalibrated (no ground-truth labels yet)" if P["calibration"].get("cnn") == "none" else "calibrated on TUNE labels"
+        srcs.append(f"Occupancy and value: {html.escape(st.get('source', ''))}")
+    if P["event"]["declarations"]:
+        srcs.append(f"Declaration: {', '.join(P['event']['declarations'])}, incident began {words.dates(P['event']['incident_begin'])}")
+    srcs.append(f"Assessed {words.when(P['generated_utc'])}. Reference {P['run_id']}")
     doc = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>Situation brief: {html.escape(name)}</title>
 <style>
@@ -132,17 +137,15 @@ ul{{font:12px system-ui,sans-serif;padding-left:18px}}
 </style></head><body>
 <button class="print" type="button" onclick="window.print()">Print or save as PDF</button>
 <h1>Situation brief: {html.escape(name)}</h1>
-<div class="meta">{html.escape(P['event']['name'])} · {', '.join(P['event']['declarations'])} · AOI role {P['aoi']['role']} · {now}</div>
+<div class="meta">{html.escape(P['event']['name'])} · {', '.join(P['event']['declarations'])} · {now}</div>
 <div class="disc">{html.escape(DISCLAIMER)}</div>
 <h2>Bottom line</h2><p class="bluf">{bluf}</p>
 <h2>Map</h2>{_svg_map(fc)}
-<p class="meta">Dots = structures, coloured by most likely FEMA level (grey = no damage, dark = not assessed); blue ring = needs review.</p>
+<p class="meta">Each dot is a building at its most likely level. Dark dots were not assessed. A blue ring means a person should check it.</p>
 <h2>Structures by damage level</h2>
-<table><tr><th>Level</th><th class="n">Expected</th><th class="n">80% range*</th></tr>{rows}</table>
-<p class="meta">* Ranges reflect sampling from the per-structure probabilities and are conditional on them; the probabilities are not yet calibrated, so true uncertainty is wider.</p>
-<p class="meta">{P['not_assessed']['total']:,} inventory structures had no footprint and were not assessed ({P['not_assessed']['residential']} residential). Probabilities are {calib}.</p>
-{"<h2>People and need by census tract</h2><table><tr><th>Tract</th><th class='n'>Displaced (exp.)</th><th class='n'>SVI</th><th class='n'>Need index</th></tr>" + tracts + "</table><p class='meta'>Need index = expected displaced x (1 + SVI percentile). Prioritization aid, not an eligibility determination. Road-isolation and power-outage terms not yet included.</p>" if imp else ""}
-<h2>Data gaps and confidence</h2><ul>{"".join(f"<li>{g}</li>" for g in gaps)}</ul>
+<table><tr><th>Level</th><th class="n">Expected</th><th class="n">80% range</th></tr>{rows}</table>
+{"<h2>People, highest need first</h2><table><tr><th>Census tract</th><th class='n'>Likely displaced</th><th class='n'>Social vulnerability (CDC)</th></tr>" + tracts + "</table><p class='meta'>For deciding where to look first, not who is eligible.</p>" if imp else ""}
+<h2>Limits of this assessment</h2><ul>{"".join(f"<li>{g}</li>" for g in gaps)}</ul>
 <h2>Sources</h2><ul>{"".join(f"<li>{s}</li>" for s in srcs)}</ul>
 </body></html>"""
     d = os.path.join(OPS_OUT, "exports", area)
@@ -152,9 +155,9 @@ ul{{font:12px system-ui,sans-serif;padding-left:18px}}
         fh.write(doc)
     txt = [f"SITUATION BRIEF {name.upper()} {now}", DISCLAIMER,
            html.unescape(bluf.replace("<b>", "").replace("</b>", "")),
-           "LEVELS (expected / 80%): " + "; ".join(f"{FEMA_LABEL[c]} {round(ec[c])} ({'-'.join(map(str, rng.get(c, [])))})" for c in FEMA),
+           "LEVELS (expected, 80% range): " + "; ".join(f"{FEMA_LABEL[c]} {round(ec[c])} ({' to '.join(map(str, rng.get(c, [])))})" for c in FEMA),
            f"NEEDS REVIEW: {P['n_needs_review']}  NOT ASSESSED: {P['not_assessed']['total']}",
-           f"RUN {P['run_id']}"]
+           f"REFERENCE {P['run_id']}"]
     with open(os.path.join(d, f"{area}_brief.txt"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(txt) + "\n")
     return path

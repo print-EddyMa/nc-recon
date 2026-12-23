@@ -227,7 +227,7 @@ export default function Verify() {
         <section className="min-w-0">
           <h1 className="title-display text-[28px]">Verify</h1>
           <p className="mt-1 text-[13px] text-ink-dim">
-            Judge one building at a time from its imagery. You never see the model's call.
+            Judge buildings from their images alone. Two matching answers settle one.
           </p>
           {off?.offline && off.labels && (
             <p className="mt-3 rounded border border-st-warn/40 bg-st-warn/10 px-2.5 py-2 text-xs leading-relaxed text-ink">
@@ -276,9 +276,9 @@ export default function Verify() {
             <div className="mt-8 max-w-xl">
               <ol className="grid gap-3 text-sm">
                 {[
-                  ["Enter your name or initials above.", "It is stored with each answer so agreement can be measured."],
-                  ["Look at the after image of one outlined building.", "Pick the FEMA level it shows, or say you can't tell."],
-                  ["Two agreeing answers settle a building.", "Disagreements go to an analyst; nobody sees the model's call."],
+                  ["Enter your name or initials.", "It is stored with each answer."],
+                  ["Look at the after image.", "Pick the level it shows, or say you can't tell."],
+                  ["Go on to the next.", "Disagreements go to an analyst."],
                 ].map(([a, b], i) => (
                   <li key={a} className="grid grid-cols-[2rem_1fr] gap-2">
                     <span className="tnum font-mono text-[13px] leading-6 text-ink-faint">{String(i + 1).padStart(2, "0")}</span>
@@ -372,8 +372,6 @@ export default function Verify() {
                 <dd className="text-right">
                   {status.judgments} / {status.verifiers}
                 </dd>
-                <dt className="text-ink-dim">Released as labels</dt>
-                <dd className="text-right">{status.released}</dd>
               </dl>
             ) : (
               <div className="mt-2 grid gap-1.5" aria-label="Loading this area's progress">

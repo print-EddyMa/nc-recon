@@ -27,6 +27,7 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from .. import OPS_CACHE
 from ..geodesy import NC_BBOX
@@ -179,6 +180,25 @@ def _merge(geoms: list[dict]) -> dict | None:
     return {"type": "MultiPolygon", "coordinates": polys} if len(polys) > 1 else {"type": "Polygon", "coordinates": polys[0]}
 
 
+def _where_until(p: dict) -> str:
+    """Counties and end time. The NWS headline only repeats the event name and
+    says when the alert was issued, not where it applies."""
+    parts = [a.strip() for a in str(p.get("areaDesc") or "").split(";") if a.strip()]
+    # a watch can cover several states; the zone codes run in the same order as the names
+    codes = (p.get("geocode") or {}).get("UGC") or []
+    if len(codes) == len(parts):
+        parts = [a for a, c in zip(parts, codes) if str(c).startswith("NC")] or parts
+    nc = [a[:-4] for a in parts if a.endswith(", NC")] or parts
+    where = ", ".join(nc[:5]) + (f" and {len(nc) - 5} more" if len(nc) > 5 else "")
+    ms = _ms(p.get("ends")) or _ms(p.get("expires"))
+    if not ms:
+        return where
+    t = datetime.fromtimestamp(ms / 1000, ZoneInfo("America/New_York"))
+    hour = f"{t.hour % 12 or 12}{f':{t.minute:02d}' if t.minute else ''} {'AM' if t.hour < 12 else 'PM'}"
+    day = "" if t.date() == datetime.now(ZoneInfo("America/New_York")).date() else f"{t:%b} {t.day}, "
+    return f"{where} \u00b7 until {day}{hour}"
+
+
 def nws_alerts() -> dict:
     d = http_json(NWS_ALERTS, params={"area": "NC"}, timeout=30, headers={"Accept": "application/geo+json"})
     if not isinstance(d, dict) or not isinstance(d.get("features"), list):
@@ -215,7 +235,7 @@ def nws_alerts() -> dict:
         aid = str(f.get("id") or p.get("id") or f"idx{i}")
         feats.append({"type": "Feature", "geometry": geom, "properties": {
             "id": f"nws-{aid}", "layer": "alert", "title": event,
-            "detail": str(p.get("headline") or p.get("areaDesc") or ""),
+            "detail": _where_until(p),
             "severity": sev, "category": str(p.get("severity") or "Unknown"),
             "url": aid if aid.startswith("https://") else "https://alerts.weather.gov/",
             "time": _ms(p.get("effective")), "expires": _ms(p.get("expires")),

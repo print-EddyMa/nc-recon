@@ -139,6 +139,15 @@ const SHELTER_RGB: [number, number, number] = [62, 168, 140];
 const TFR_RGB: [number, number, number] = [150, 128, 220];
 const AIRCRAFT_RGB: [number, number, number] = [196, 206, 220];
 const HELI_RGB: [number, number, number] = [92, 190, 230];
+const rgb = (c: readonly number[]) => `rgb(${c.slice(0, 3).join(",")})`;
+/** layers with one fixed mark carry it on their row; the rest use the flood colours */
+const SWATCH: Partial<Record<LayerId, string>> = {
+  closure: rgb(CLOSURE_RGB),
+  camera: rgb(CAMERA_RGB),
+  shelter: rgb(SHELTER_RGB),
+  tfr: rgb(TFR_RGB),
+  aircraft: rgb(AIRCRAFT_RGB),
+};
 
 // aircraft glyphs, nose up, drawn white and tinted by deck.gl (mask)
 const svgIcon = (body: string) =>
@@ -963,7 +972,7 @@ export default function NCDashboard() {
       (gauge?.data.features ?? [])
         .filter((x) => x.properties.severity >= 1)
         .sort((a, b) => b.properties.severity - a.properties.severity)
-        .slice(0, 12),
+        .slice(0, 8),
     [gauge],
   );
 
@@ -1027,7 +1036,7 @@ export default function NCDashboard() {
     [camera, focusPoint],
   );
   const nearbyClosures = useMemo(
-    () => nearest(closure?.data.features ?? [], 4, 120),
+    () => nearest((closure?.data.features ?? []).filter((f) => f.properties.full_closure !== false), 5, 80),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [closure, focusPoint],
   );
@@ -1063,7 +1072,7 @@ export default function NCDashboard() {
         metaLine = "optional, add a free key";
       else if (id === "fire" || id === "ero" || id === "tfr") metaLine = "none now";
       else if (id === "storm") metaLine = "none active";
-      else metaLine = "unavailable";
+      else metaLine = res.reason ?? "unavailable";
     }
     return {
       id,
@@ -1073,6 +1082,7 @@ export default function NCDashboard() {
       checked: on[id],
       disabled,
       reason: res?.reason,
+      dotColor: SWATCH[id],
       onToggle: () => setOn((s) => ({ ...s, [id]: !s[id] })),
     };
   });
@@ -1119,7 +1129,7 @@ export default function NCDashboard() {
 
   const floodItems: RankedItem[] = floodRanked.map((f) => ({
     id: f.properties.id,
-    primary: f.properties.title,
+    primary: f.properties.title.replace(/ \(NC\)/, ""),
     secondary: `${f.properties.category} · ${f.properties.value}`,
     dot: sevCSS(f.properties.severity),
     onSelect: () => flyTo(f.geometry.coordinates as [number, number], 10),
@@ -1128,7 +1138,8 @@ export default function NCDashboard() {
   const alertItems: RankedItem[] = alertList.map((f) => ({
     id: f.properties.id,
     primary: f.properties.title,
-    secondary: f.properties.detail,
+    secondary: f.properties.detail?.split(" · until ")[0],
+    trailing: f.properties.detail?.split(" · until ")[1]?.replace(/^/, "to "),
     dot: sevCSS(f.properties.severity),
     onSelect: () => {
       const c = centroidOf(f.geometry);
@@ -1159,7 +1170,22 @@ export default function NCDashboard() {
 
       <section className="px-3.5 py-3">
         <div className="mb-2 flex items-baseline justify-between">
-          <h2 className="section-title">Flood forecast</h2>
+          <h2 className="section-title">Weather alerts</h2>
+          <span className="cap">{alert?.headline ?? "…"}</span>
+        </div>
+        {alert ? (
+          <RankedList
+            as="ul"
+            items={alertItems}
+          />
+        ) : (
+          <div className="skel h-12" />
+        )}
+      </section>
+
+      <section className="px-3.5 py-3">
+        <div className="mb-2 flex items-baseline justify-between">
+          <h2 className="section-title">Rivers</h2>
           <span className="cap">{gauge?.headline ?? "…"}</span>
         </div>
         {gauge ? (
@@ -1171,21 +1197,6 @@ export default function NCDashboard() {
             <span className="h-3 w-3 animate-spin rounded-full border-2 border-line-strong border-t-transparent" />
             Loading river forecasts…
           </p>
-        )}
-      </section>
-
-      <section className="px-3.5 py-3">
-        <div className="mb-2 flex items-baseline justify-between">
-          <h2 className="section-title">Official alerts</h2>
-          <span className="cap">{alert?.headline ?? "…"}</span>
-        </div>
-        {alert ? (
-          <RankedList
-            as="ul"
-            items={alertItems}
-          />
-        ) : (
-          <div className="skel h-12" />
         )}
       </section>
 
@@ -1217,8 +1228,7 @@ export default function NCDashboard() {
             ))}
           </ul>
           <p className="mt-1.5 text-2xs text-ink-faint">
-            NHC forecast cone, track line and watch/warning zones (committed
-            snapshot).
+            National Hurricane Center forecast cone and track.
           </p>
         </section>
       )}
@@ -1226,34 +1236,39 @@ export default function NCDashboard() {
       {elevatedRisk &&
         (nearbyCameras.length > 0 || nearbyClosures.length > 0) && (
           <section className="px-3.5 py-3">
-            <h2 className="section-title mb-1.5">Ground truth near the risk</h2>
             {nearbyClosures.length > 0 && (
               <div className="mb-2">
-                <p className="mb-1 text-2xs font-medium text-ink-dim">
-                  Road closures
-                </p>
+                <h2 className="section-title mb-2">Closed roads nearby</h2>
                 <RankedList
                   items={nearbyClosures.map(({ c, km }) => ({
                     id: c.properties.id,
                     primary: c.properties.title,
+                    secondary: c.properties.detail,
                     dotClassName: "bg-dmg1",
-                    trailing: `${km.toFixed(0)} km`,
-                    onSelect: () =>
-                      flyTo(c.geometry.coordinates as [number, number], 12),
+                    trailing: `${(km * 0.621).toFixed(0)} mi`,
+                    onSelect: () => {
+                      const coord = c.geometry.coordinates as [number, number];
+                      flyTo(coord, 12);
+                      setSelected({
+                        title: c.properties.title,
+                        detail: c.properties.detail,
+                        source: LAYER_META.closure.note,
+                        coord,
+                        url: c.properties.url,
+                      });
+                    },
                   }))}
                 />
               </div>
             )}
             {nearbyCameras.length > 0 && (
               <>
-                <p className="mb-1 text-2xs font-medium text-ink-dim">
-                  Traffic cameras
-                </p>
+                <h2 className="section-title mb-2">Cameras nearby</h2>
                 <RankedList
                   items={nearbyCameras.map(({ c, km }) => ({
                     id: c.properties.id,
                     primary: c.properties.title,
-                    trailing: `${km.toFixed(0)} km`,
+                    trailing: `${(km * 0.621).toFixed(0)} mi`,
                     onSelect: () => {
                       const coord = c.geometry.coordinates as [number, number];
                       flyTo(coord, 12);
@@ -1369,53 +1384,6 @@ export default function NCDashboard() {
                   {NC_SEV_LABEL[s + 1]}
                 </span>
               ))}
-              {on.closure && (
-              <span className="flex items-center gap-1.5 text-2xs text-ink-faint">
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ background: `rgb(${CLOSURE_RGB.join(",")})` }}
-                />
-                road closure
-              </span>
-              )}
-              {on.camera && (
-              <span className="flex items-center gap-1.5 text-2xs text-ink-faint">
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{
-                    boxShadow: `inset 0 0 0 1.5px rgb(${CAMERA_RGB.join(",")})`,
-                  }}
-                />
-                camera
-              </span>
-              )}
-              {on.shelter && (
-              <span className="flex items-center gap-1.5 text-2xs text-ink-faint">
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ background: `rgb(${SHELTER_RGB.join(",")})` }}
-                />
-                open shelter
-              </span>
-              )}
-              {on.tfr && tfr && !tfr.disabled && (
-                <span className="flex items-center gap-1.5 text-2xs text-ink-faint">
-                  <span className="h-2 w-2 rounded-sm" style={{ background: `rgb(${TFR_RGB.join(",")})` }} />
-                  flight restriction
-                </span>
-              )}
-              {on.aircraft && (
-                <>
-                  <span className="flex items-center gap-1.5 text-2xs text-ink-faint">
-                    <span className="h-2 w-2 rounded-full" style={{ background: `rgb(${AIRCRAFT_RGB.join(",")})` }} />
-                    aircraft
-                  </span>
-                  <span className="flex items-center gap-1.5 text-2xs text-ink-faint">
-                    <span className="h-2 w-2 rounded-full" style={{ background: `rgb(${HELI_RGB.join(",")})` }} />
-                    helicopter
-                  </span>
-                </>
-              )}
             </div>
 
           </div>
@@ -1423,11 +1391,11 @@ export default function NCDashboard() {
       </aside>
 
       {/* right: NC risk now, full panel on md+ */}
-      <aside className="absolute right-3 top-3 z-20 hidden max-h-[calc(100%-1.5rem)] w-[20rem] flex-col overflow-y-auto md:flex lg:right-4 lg:top-4">
+      <aside className="absolute right-3 top-3 z-20 hidden max-h-[calc(100%-10rem)] w-[20rem] flex-col overflow-y-auto md:flex lg:right-4 lg:top-4">
         <div className="panel divide-y divide-line overflow-hidden">
           <div className="flex items-center justify-between px-3.5 py-2.5">
             <span className="text-sm font-semibold text-ink">Now</span>
-            <span className="text-xs text-ink-faint">{anyStale ? "some feeds cached" : "all feeds live"}</span>
+            <span className="text-xs text-ink-faint">{anyStale ? "some readings are behind" : "live"}</span>
           </div>
           {riskPanels}
         </div>

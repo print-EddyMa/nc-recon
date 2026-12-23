@@ -87,7 +87,7 @@ import { GROUND_PAINT, GROUND_TILES } from "../lib/ground";
 import { PlaceSearch } from "../components/ui/PlaceSearch";
 import References from "../components/ops/References";
 import SitBrief from "../components/ops/SitBrief";
-import { ChecksPanel, VerdictChip } from "../components/ops/Checks";
+import { ChecksPanel, VerdictLine } from "../components/ops/Checks";
 import Respond from "../components/ops/Respond";
 import { AlphaEarthToggle } from "../components/ops/AlphaEarthLayer";
 import { useAlphaEarth, useAlphaEarthMapLayer, type AlphaEarthLayerData } from "../lib/alphaearth";
@@ -617,11 +617,6 @@ export default function Ops({
               terrain={terrain}
               onTerrain={setTerrain}
             />
-            {!view3d && (
-              <div className="max-md:hidden">
-                <AlphaEarthToggle on={aefOn} onChange={setAefOn} data={aef} />
-              </div>
-            )}
           </div>
         )}
         {fc && peek && (
@@ -646,14 +641,13 @@ export default function Ops({
               reviewOnly={reviewOnly}
               onReviewOnly={setReviewOnly}
               view3d={view3d}
+              extra={view3d ? null : <AlphaEarthToggle on={aefOn} onChange={setAefOn} data={aef} />}
             />
           </div>
         )}
         {fc && fc.features.length === 0 && (
           <MapNotice>
-            <b>No structures found here.</b> FEMA USA Structures, OpenStreetMap and the USACE inventory
-            list no buildings in this area, so nothing was assessed. If buildings are known to be here,
-            verify on the ground.
+            <b>No buildings are mapped here,</b> so nothing was assessed. If you know of buildings here, check them on the ground.
           </MapNotice>
         )}
         {!fc && areaId && (
@@ -1143,7 +1137,7 @@ function Overview({
         <>
           <div
             className="mt-4 grid grid-cols-2 gap-4"
-            title="Expected counts from uncalibrated probabilities. Accuracy is not yet validated: verify on the ground."
+            title="Estimates: verify on the ground."
           >
             <Figure big label="Major or Destroyed" value={`~${n0(total.t.major + total.t.destroyed)}`} />
             <Figure big label="To review" value={n0(total.review)} />
@@ -1223,7 +1217,7 @@ function RecentEvents({ onAssess }: { onAssess: (p: AssessPrefill) => void }) {
     const now = Date.now();
     const recent = (x: Suggestion, days: number) => now - day(x.declared ?? x.date) < days * 86400e3;
     const picked = [
-      ...d.reports.filter((x) => recent(x, 21)).slice(0, 4),
+      ...d.reports.filter((x) => recent(x, 21)).sort((a, b) => day(b.date) - day(a.date)).slice(0, 4),
       ...d.declarations.filter((x) => recent(x, 120)).slice(0, 2),
       ...d.imagery.filter((x) => recent(x, 120)).slice(0, 1),
     ];
@@ -1344,6 +1338,13 @@ function AreaInspector({
   const brief = () => openBrief(areaId).catch((e: Error) => toast.error(e.message));
   const off = useOffline();
   const noRerun = off?.offline ? offlineReason(off, /assess/i) : null;
+  const fema = () => {
+    setPacking(true);
+    downloadIda(areaId)
+      .then(() => toast.success("FEMA packet downloaded"))
+      .catch((e: Error) => toast.error(e.message))
+      .finally(() => setPacking(false));
+  };
   const exportGis = async () => {
     setExporting(true);
     try {
@@ -1364,105 +1365,79 @@ function AreaInspector({
               {plainEvent(p.event.name)} · {p.event.declarations.join(", ") || "provisional event"}
               {p.aoi.county ? ` · ${p.aoi.county} County` : ""}
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-faint">
-              <span className="tnum font-mono" title={`assessed ${ago(p.generated_utc)}`}>
-                as of {fmtStamp(p.generated_utc)}
-              </span>
-              {hazardsOf(p).map((h) => (
-                <Tag key={h}>{HAZARD_LABEL[h] ?? h}</Tag>
-              ))}
-              <VerdictChip key={`v-${reload}`} area={areaId} onOpen={() => onTab("checks")} />
+            <div className="mt-0.5 truncate text-xs text-ink-faint">
+              {[...hazardsOf(p).map((h) => HAZARD_LABEL[h] ?? h), `as of ${fmtStamp(p.generated_utc)}`].join(" · ")}
             </div>
           </div>
           <Popover
-            label="More actions"
+            label="Export"
             trigger={({ open, toggle, id }) => (
-              <button
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<Icon name="download" className="h-3.5 w-3.5" />}
+                busy={packing || exporting}
+                disabled={packing || exporting}
                 onClick={toggle}
                 aria-expanded={open}
                 aria-controls={id}
-                aria-label="More actions"
-                className={btnClass("ghost", "sm", "w-7 px-0")}
               >
-                <Icon name="more" />
-              </button>
+                Export
+              </Button>
             )}
           >
-            {(close) => (
-              <div className="-m-1.5 flex flex-col text-[13px]">
-                <a className="rounded px-2.5 py-1.5 text-ink hover:bg-surface-2" href={publicUrl(areaId)} download onClick={close}>
-                  Download public summary
-                  <div className="text-xs text-ink-faint">Counts only, no addresses: safe to share</div>
-                </a>
-                {p.aoi.role === "OPS" && (
-                  <button
-                    className="rounded px-2.5 py-1.5 text-left text-ink hover:bg-surface-2 disabled:opacity-45"
-                    disabled={rerunning || !!noRerun}
-                    onClick={() => {
-                      close();
-                      onRerun();
-                    }}
-                  >
-                    {rerunning ? "Running again…" : "Run again"}
-                    <div className="text-xs text-ink-faint">
-                      {noRerun ?? "Same imagery, after a calibration or update. Labels kept."}
-                    </div>
+            {(close) => {
+              const item = "rounded px-2.5 py-1.5 text-left text-ink hover:bg-surface-2 disabled:opacity-45";
+              const run = (f: () => void) => () => {
+                close();
+                f();
+              };
+              return (
+                <div className="-m-1.5 flex flex-col text-[13px]">
+                  <button className={item} onClick={run(fema)}>
+                    FEMA packet
+                    <div className="text-xs text-ink-faint">Excel, map layers and narrative. Has addresses</div>
                   </button>
-                )}
-                {p.aoi.role === "OPS" && !!responderToken() && (
-                  <button
-                    className="rounded px-2.5 py-1.5 text-left text-st-bad hover:bg-st-bad/10 disabled:opacity-45"
-                    disabled={rerunning}
-                    onClick={async () => {
-                      close();
-                      if (!window.confirm(`Delete the assessment "${areaTitle(areaId, p.aoi.name)}"? Labels are kept.`)) return;
-                      try {
-                        await deleteArea(areaId);
-                        toast.success("Assessment deleted");
-                        onDeleted();
-                      } catch (e) {
-                        toast.error((e as Error).message);
-                      }
-                    }}
-                  >
-                    Delete assessment
+                  <button className={item} onClick={run(brief)}>
+                    Situation brief
+                    <div className="text-xs text-ink-faint">One page to print</div>
                   </button>
-                )}
-              </div>
-            )}
-          </Popover>
-        </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button
-            variant="primary"
-            size="sm"
-            icon={<Icon name="download" className="h-3.5 w-3.5" />}
-            busy={packing}
-            disabled={packing}
-            title="Excel, GeoPackage and the damage assessment narrative for the state. Has addresses"
-            onClick={() => {
-              setPacking(true);
-              downloadIda(areaId)
-                .then(() => toast.success("FEMA packet downloaded"))
-                .catch((e: Error) => toast.error(e.message))
-                .finally(() => setPacking(false));
+                  <button className={item} onClick={run(exportGis)}>
+                    GIS files
+                    <div className="text-xs text-ink-faint">GeoPackage, Geodatabase, KML, CSV</div>
+                  </button>
+                  <a className={item} href={publicUrl(areaId)} download onClick={close}>
+                    Public summary
+                    <div className="text-xs text-ink-faint">Counts only, no addresses</div>
+                  </a>
+                  {p.aoi.role === "OPS" && (
+                    <button className={`${item} mt-1 border-t border-line`} disabled={rerunning || !!noRerun} title={noRerun ?? undefined} onClick={run(onRerun)}>
+                      {rerunning ? "Running again…" : "Run this assessment again"}
+                    </button>
+                  )}
+                  {p.aoi.role === "OPS" && !!responderToken() && (
+                    <button
+                      className="rounded px-2.5 py-1.5 text-left text-st-bad hover:bg-st-bad/10 disabled:opacity-45"
+                      disabled={rerunning}
+                      onClick={async () => {
+                        close();
+                        if (!window.confirm(`Delete the assessment "${areaTitle(areaId, p.aoi.name)}"? Labels are kept.`)) return;
+                        try {
+                          await deleteArea(areaId);
+                          toast.success("Assessment deleted");
+                          onDeleted();
+                        } catch (e) {
+                          toast.error((e as Error).message);
+                        }
+                      }}
+                    >
+                      Delete assessment
+                    </button>
+                  )}
+                </div>
+              );
             }}
-          >
-            FEMA packet
-          </Button>
-          <Button size="sm" icon={<Icon name="file" className="h-3.5 w-3.5" />} onClick={brief}>
-            Situation brief
-          </Button>
-          <Button
-            size="sm"
-            icon={<Icon name="download" className="h-3.5 w-3.5" />}
-            busy={exporting}
-            disabled={exporting}
-            onClick={exportGis}
-            title="GeoJSON, CSV with USNG, KML, GeoPackage, File Geodatabase, Survey123 sheet"
-          >
-            GIS export
-          </Button>
+          </Popover>
         </div>
         <Tabs
           className="mt-3 -mx-4 px-2"
@@ -1471,17 +1446,16 @@ function AreaInspector({
           onChange={onTab}
           items={[
             { id: "overview", label: "Overview" },
-            { id: "brief", label: "Brief" },
             { id: "review", label: "Review", count: queue.length },
             { id: "respond", label: "Respond" },
             { id: "people", label: "People" },
-            { id: "checks", label: "Checks" },
+            { id: "brief", label: "Brief" },
           ]}
         />
       </header>
       <div className="px-4 pb-6 md:min-h-0 md:flex-1 md:overflow-y-auto" role="tabpanel">
         {tab === "overview" && (
-          <AreaOverview fc={fc} queue={queue} onReview={() => onTab("review")} />
+          <AreaOverview fc={fc} queue={queue} onReview={() => onTab("review")} checks={<VerdictLine key={`v-${reload}`} area={areaId} onOpen={() => onTab("checks")} />} />
         )}
         {tab === "review" &&
           (sel ? (
@@ -1505,6 +1479,9 @@ function AreaInspector({
         {tab === "people" && <ImpactPanel key={`people-${reload}`} areaId={areaId} />}
         {tab === "checks" && (
           <>
+            <Button className="mt-3" size="sm" variant="ghost" icon={<Icon name="arrowLeft" className="h-3.5 w-3.5" />} onClick={() => onTab("overview")}>
+              Overview
+            </Button>
             <ChecksPanel key={`checks-${reload}`} area={areaId} />
             {hasChecks && <div className="mt-6"><References key={`refs-${reload}`} areaId={areaId} /></div>}
             <div className="mt-2">
@@ -1521,13 +1498,14 @@ function AreaOverview({
   fc,
   queue,
   onReview,
+  checks,
 }: {
   fc: OpsCollection;
   queue: OpsProps[];
   onReview: () => void;
+  checks: ReactNode;
 }) {
   const p = fc.properties;
-  const reasons = p.pair_context.reasons ?? [];
   const sev = sevOf(p);
   const [lo, hi] = sevRange(p);
   const max = Math.max(1, ...FEMA.map((c) => p.expected_counts[c] ?? 0));
@@ -1563,98 +1541,52 @@ function AreaOverview({
           ))}
         </tbody>
       </table>
-      <details className="group mt-2 text-xs text-ink-faint">
-        <summary className="inline-flex cursor-pointer list-none items-center gap-1 hover:text-ink [&::-webkit-details-marker]:hidden">
-          <Icon name="chevron" className="h-3 w-3 transition-transform group-open:rotate-90" />
-          Ranges and notes
-        </summary>
-        <table className="tnum mt-2 w-full">
-          <tbody>
-            <tr>
-              <td className="py-0.5">Major or Destroyed</td>
-              <td className="py-0.5 text-right font-mono">{lo}–{hi}</td>
-            </tr>
-            {FEMA.map((c) => (
-              <tr key={c}>
-                <td className="py-0.5">{FEMA_LABEL[c]}</td>
-                <td className="py-0.5 text-right font-mono">{p.expected_counts_80pct?.[c]?.join("–") ?? "n/a"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="mt-2 leading-relaxed">
-          Expected counts are sums of each structure&apos;s probability; ranges are 80% intervals from uncalibrated
-          probabilities, so real uncertainty is wider. {n0(p.not_assessed.total)} inventory structures had no outline
-          and were not read ({n0(p.not_assessed.residential)} residential).
-        </p>
-      </details>
-
-      <div className="label mt-5">Next step</div>
-      <ol className="mt-2 rounded border border-line">
-        <NextStep
-          n={1}
-          done={queue.length === 0}
-          title={queue.length ? `Check ${queue.length.toLocaleString()} uncertain calls` : "Every uncertain call is checked"}
-          detail="Severe and low-confidence calls, the most occupied first"
-          onClick={onReview}
-          action="Review"
-        />
-      </ol>
-
-      {(p.warnings.length > 0 || reasons.length > 0) && (
-        <div className="mt-4">
-          <Disclosure title="Data caveats" meta={p.warnings.length + reasons.length}>
-            <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-ink-dim">
-              {p.warnings.map((w) => (
-                <li key={w}>{w}</li>
-              ))}
-              {reasons.map((r) => (
-                <li key={r} className="tnum">
-                  {r.replace(/_/g, " ").toLowerCase()}
-                </li>
-              ))}
-            </ul>
-          </Disclosure>
-        </div>
+      {queue.length > 0 && (
+        <Button className="mt-4 w-full" variant="primary" onClick={onReview}>
+          Review {queue.length.toLocaleString()} uncertain calls
+        </Button>
       )}
+      <div className="mt-4 border-t border-line">
+        {checks}
+        <Disclosure title="About these numbers">
+          <table className="tnum w-full text-xs text-ink-dim">
+            <caption className="pb-1 text-left text-ink-faint">Likely range of the counts</caption>
+            <tbody>
+              <tr>
+                <td className="py-0.5">Major or Destroyed</td>
+                <td className="py-0.5 text-right font-mono">{lo}–{hi}</td>
+              </tr>
+              {FEMA.map((c) => (
+                <tr key={c}>
+                  <td className="py-0.5">{FEMA_LABEL[c]}</td>
+                  <td className="py-0.5 text-right font-mono">{p.expected_counts_80pct?.[c]?.join("–") ?? "n/a"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-ink-dim">
+            <li>The real uncertainty is wider than these ranges: verify on the ground.</li>
+            {p.not_assessed.total > 0 && (
+              <li>
+                {n0(p.not_assessed.total)} known buildings ({n0(p.not_assessed.residential)} homes) have no outline and were not read.
+              </li>
+            )}
+            {photoLag(p.pair_context.reasons ?? []) && <li>{photoLag(p.pair_context.reasons ?? [])}</li>}
+            {p.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </Disclosure>
+      </div>
     </div>
   );
 }
 
-function NextStep({
-  n,
-  title,
-  detail,
-  onClick,
-  action,
-  done,
-}: {
-  n: number;
-  title: string;
-  detail: string;
-  onClick: () => void;
-  action: string;
-  done?: boolean;
-}) {
-  return (
-    <li className="flex items-center gap-3 p-2.5">
-      <span
-        className={`grid h-6 w-6 shrink-0 place-items-center rounded-full font-mono text-xs ${
-          done ? "bg-st-ok/15 text-st-ok" : "border border-line-strong text-ink-dim"
-        }`}
-      >
-        {done ? <Icon name="check" className="h-3.5 w-3.5" /> : n}
-      </span>
-      <div className="min-w-0 flex-1 text-[13px] font-semibold text-ink" title={detail}>
-        {title}
-      </div>
-      {!done && (
-        <Button size="sm" onClick={onClick}>
-          {action}
-        </Button>
-      )}
-    </li>
-  );
+/** How long after the event the after photo was taken: cleanup hides damage. */
+function photoLag(reasons: string[]): string | null {
+  const m = reasons.map((x) => /^POST_IMAGE_(\d+)(?:-(\d+))?D_AFTER_INCIDENT$/.exec(x)).find(Boolean);
+  if (!m) return null;
+  return `The after photo was taken ${m[2] ? `${m[1]} to ${m[2]}` : m[1]} days after the event${Number(m[2] ?? m[1]) > 45 ? "; cleanup or rebuilding since then can hide damage" : ""}.`;
 }
 
 function ImpactPanel({ areaId }: { areaId: string }) {
@@ -1697,20 +1629,14 @@ function ImpactPanel({ areaId }: { areaId: string }) {
           unit={`~${n0(imp.unassessed_residential?.occupants_nsi ?? 0)} residents`}
         />
       </div>
-      <p className="mt-3 text-xs leading-relaxed text-ink-dim">
-        {unadjusted
-          ? "Seasonal and vacant homes counted as occupied (pushes this up); homes not read are excluded (pushes it down). "
-          : `${imp.occupancy_adjustment}. `}
-        Ranks where to look; not an eligibility determination.
-      </p>
       <table className="tnum mt-4 w-full text-[13px]">
-        <caption className="label pb-2 text-left">By census tract, highest need first</caption>
+        <caption className="label pb-2 text-left">Census tracts, highest need first</caption>
         <thead>
           <tr className="text-xs text-ink-faint">
             <th className="pb-1 text-left font-medium">Tract</th>
             <th className="pb-1 text-right font-medium">Displaced</th>
             <th className="pb-1 text-right font-medium" title="CDC social vulnerability percentile">
-              SVI
+              Vulnerability
             </th>
             <th className="w-24 pb-1 text-right font-medium">Need</th>
           </tr>
@@ -1724,20 +1650,20 @@ function ImpactPanel({ areaId }: { areaId: string }) {
                 <td className="py-1.5 text-ink" title={t.location ?? ""}>
                   {(t.location ?? t.tract).split(";")[0].replace("Census Tract ", "")}
                 </td>
-                <td className="py-1.5 text-right font-mono text-ink">{t.expected_displaced ?? "<5 bldgs"}</td>
-                <td className="py-1.5 text-right font-mono text-ink-dim">{t.svi_percentile?.toFixed(2) ?? "n/a"}</td>
+                <td className="py-1.5 text-right font-mono text-ink">{t.expected_displaced != null ? `~${Math.round(t.expected_displaced)}` : "too few"}</td>
+                <td className="py-1.5 text-right font-mono text-ink-dim">{t.svi_percentile != null ? `${Math.round(t.svi_percentile * 100)}%` : "n/a"}</td>
                 <td className="py-1.5 pl-2">
-                  <div className="flex items-center justify-end gap-1.5">
-                    <div className="bar-track h-1.5 w-12">
-                      <div className="bar-fill bg-meter" style={{ width: `${((t.need_index ?? 0) / maxNeed) * 100}%` }} />
-                    </div>
-                    <span className="w-9 text-right font-mono font-semibold text-ink">{t.need_index ?? "n/a"}</span>
+                  <div className="bar-track ml-auto h-1.5 w-20" title="Displaced people, weighted by social vulnerability">
+                    <div className="bar-fill bg-meter" style={{ width: `${((t.need_index ?? 0) / maxNeed) * 100}%` }} />
                   </div>
                 </td>
               </tr>
             ))}
         </tbody>
       </table>
+      <p className="mt-3 text-xs text-ink-faint">
+        For deciding where to look first, not who is eligible.{unadjusted ? " Seasonal and vacant homes are counted as occupied." : ""}
+      </p>
     </div>
   );
 }
@@ -1869,24 +1795,7 @@ function ReviewList({
       {note}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-dim">
         <span>
-          <b className="tnum font-mono text-ink">{queue.length.toLocaleString()}</b> open · {labeledCount} checked · most
-          severe and most occupied first
-        </span>
-      </div>
-      <p className="mt-1 text-xs text-ink-faint">Open one, compare before and after, then choose its level.</p>
-      <div className="mt-2 hidden flex-wrap gap-1.5 text-xs text-ink-faint [@media(hover:hover)]:flex">
-        <span className="inline-flex items-center gap-1">
-          <Kbd>0</Kbd>–<Kbd>4</Kbd> level
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <Kbd>x</Kbd> can’t tell
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <Kbd>j</Kbd>
-          <Kbd>k</Kbd> next, previous
-        </span>
-        <span className="inline-flex items-center gap-1">
-          hold <Kbd>B</Kbd> before image
+          <b className="tnum font-mono text-ink">{queue.length.toLocaleString()}</b> to check, most severe first{labeledCount > 0 ? ` · ${labeledCount} done` : ""}
         </span>
       </div>
       <div className="mt-3 flex items-center gap-2.5 px-1 pb-1 text-xs text-ink-faint" aria-hidden>
@@ -1987,6 +1896,34 @@ function ProbBar({ probs }: { probs: Record<FemaClass, number> }) {
   );
 }
 
+/** What each piece of evidence is, and what it says, in words. */
+const EVIDENCE: Record<string, string> = {
+  E1: "Photo classifier",
+  E2: "Before and after change",
+  E3: "Field photo",
+  E4: "Roof tarps",
+  E5: "Flood depth",
+  E6: "Ground change (lidar)",
+  H: "Storm footprint",
+  M1: "NC Recon damage model",
+};
+function evidenceSays(e: OpsProps["evidence"][number]): string {
+  if (!e.available) {
+    const why = e.unavailable_reason ?? "";
+    if (why.startsWith("MISREGISTERED")) return "photos do not line up well enough here";
+    if (why.startsWith("NO_WSE")) return "no flood gauge on this reach";
+    if (why.startsWith("POSSIBLE_CLOUD")) return "cloud or haze over the roof";
+    if (why.startsWith("NO_POST_EVENT_LIDAR") || why.startsWith("LIDAR")) return "no lidar flown after the event";
+    if (why.startsWith("NOT_APPLICABLE")) return "does not apply to this hazard";
+    if (why.startsWith("IMAGE_NODATA")) return "photo is missing here";
+    return "not available";
+  }
+  const l = e.likelihood ?? [];
+  const top = Math.max(...l, 0);
+  if (!e.weight || l.length !== FEMA.length || top - Math.min(...l) < 0.02) return "no sign either way";
+  return `points to ${FEMA_LABEL[FEMA[l.indexOf(top)]]}`;
+}
+
 function StructureCard({
   areaId,
   f,
@@ -2066,7 +2003,7 @@ function StructureCard({
               <Swatch c={p.damage_level!} className="h-3 w-3" />
               {FEMA_LABEL[p.damage_level!]}
             </span>
-            <span className="tnum font-mono text-xs text-ink-dim">{(p.confidence! * 100).toFixed(0)}% · uncalibrated</span>
+            <span className="tnum font-mono text-xs text-ink-dim">{(p.confidence! * 100).toFixed(0)}% likely</span>
           </div>
           <div className="mt-2">
             <ProbBar probs={p.damage_probs} />
@@ -2075,7 +2012,7 @@ function StructureCard({
             <p className="mt-2 flex gap-2 rounded border border-review/40 bg-review/10 px-2.5 py-1.5 text-xs text-ink">
               <Icon name="eye" className="mt-px h-3.5 w-3.5 text-review" />
               <span>
-                <b>Why it needs a person:</b> {[...new Set(p.review_reasons.map(reviewWhy))].join("; ")}
+                {[...new Set(p.review_reasons.map(reviewWhy))].join("; ").replace(/^./, (c) => c.toUpperCase())}
               </span>
             </p>
           )}
@@ -2134,20 +2071,8 @@ function StructureCard({
           <ul className="space-y-1.5 text-xs">
             {p.evidence.map((e) => (
               <li key={e.id} className="flex gap-2">
-                <b className="tnum w-6 shrink-0 font-mono text-ink">{e.id}</b>
-                {e.available ? (
-                  <span className="text-ink-dim">
-                    weight {e.weight.toFixed(2)} · {e.status}
-                    {e.reasons.length > 0 && (
-                      <>
-                        {" "}
-                        · <span className="tnum font-mono">{e.reasons.join(", ")}</span>
-                      </>
-                    )}
-                  </span>
-                ) : (
-                  <span className="text-ink-faint">unavailable: {e.unavailable_reason?.replace(/_/g, " ").toLowerCase()}</span>
-                )}
+                <span className="w-36 shrink-0 text-ink">{EVIDENCE[e.id] ?? e.id}</span>
+                <span className={e.available ? "text-ink-dim" : "text-ink-faint"}>{evidenceSays(e)}</span>
               </li>
             ))}
           </ul>
@@ -2158,19 +2083,13 @@ function StructureCard({
             <dd className="text-ink">{p.primary_occupancy ?? p.occupancy ?? "unknown"}</dd>
             <dt className="text-ink-dim">Manufactured home</dt>
             <dd className="text-ink">{p.flags.manufactured_home ? "yes" : "no"}</dd>
-            <dt className="text-ink-dim">Occupants (NSI {p.occupants?.period ?? ""})</dt>
-            <dd className="font-mono text-ink">{p.occupants?.nsi_estimate ?? "n/a"}</dd>
-            <dt className="text-ink-dim">Occupants (USA Structures)</dt>
-            <dd className="font-mono text-ink">
-              {p.occupants?.usa_structures_median ?? "n/a"}
-              {p.occupants?.usa_structures_ci95?.[0] != null &&
-                ` (${p.occupants.usa_structures_ci95[0]}–${p.occupants.usa_structures_ci95[1]})`}
-            </dd>
+            <dt className="text-ink-dim">People{p.occupants?.period ? ` (${p.occupants.period})` : ""}</dt>
+            <dd className="font-mono text-ink">{p.occupants?.nsi_estimate ?? p.occupants?.usa_structures_median ?? "n/a"}</dd>
             <dt className="text-ink-dim">Stories</dt>
             <dd className="font-mono text-ink">{p.stories ?? "n/a"}</dd>
             <dt className="text-ink-dim">Foundation height</dt>
             <dd className="font-mono text-ink">{p.foundation_height_ft != null ? `${p.foundation_height_ft} ft` : "n/a"}</dd>
-            <dt className="text-ink-dim">Ground (NAVD88)</dt>
+            <dt className="text-ink-dim">Ground elevation</dt>
             <dd className="font-mono text-ink">
               {p.ground_elev_m_navd88 != null ? `${p.ground_elev_m_navd88.toFixed(1)} m` : "n/a"}
             </dd>
@@ -2178,7 +2097,7 @@ function StructureCard({
             <dd className="text-ink">{p.flood_zone ?? "n/a"}</dd>
             <dt className="text-ink-dim">Outline source</dt>
             <dd className="text-ink">
-              {p.footprint_source ?? "none"}
+              {p.footprint_source === "usa_structures" ? "FEMA USA Structures" : p.footprint_source === "osm" ? "OpenStreetMap" : (p.footprint_source ?? "none")}
               {p.footprint_image_date ? ` (${p.footprint_image_date})` : ""}
             </dd>
           </dl>
@@ -2230,7 +2149,7 @@ function ImageryBar({
         onChange={onMode}
         items={[
           { id: "post", label: "After", title: "After-event image under the structures" },
-          { id: "pre", label: "Before", title: "Before-event image under the structures" },
+          { id: "pre", label: "Before", title: "Before-event image under the structures (or hold B)" },
           ...(view3d ? [] : [{ id: "swipe" as const, label: "Swipe", title: "Drag a divider between the before and after images" }]),
           { id: "off", label: "Map", title: "No imagery, base map only" },
         ]}
@@ -2238,11 +2157,6 @@ function ImageryBar({
       {mode !== "off" && (
         <span className="tnum font-mono text-xs text-ink-dim max-sm:hidden" title={rec?.source?.replace(/_/g, " ")}>
           {imageryDate(rec)}
-        </span>
-      )}
-      {(mode === "post" || mode === "pre") && !view3d && (
-        <span className="hidden items-center gap-1 text-xs text-ink-faint lg:inline-flex">
-          hold <Kbd>B</Kbd> to compare
         </span>
       )}
       <span className="mx-0.5 h-5 w-px bg-line max-sm:hidden" aria-hidden />
@@ -2284,7 +2198,10 @@ function LegendFilter({
   onToggle,
   reviewOnly,
   onReviewOnly,
+  extra,
 }: {
+  /** optional layers, folded under More */
+  extra?: ReactNode;
   fc: OpsCollection;
   labels: Record<string, string>;
   view3d: boolean;
@@ -2365,10 +2282,10 @@ function LegendFilter({
                 <span className="flex-1">Height unknown</span>
                 <span className="tnum font-mono text-ink-faint">{counts.unknown.toLocaleString()}</span>
               </div>
-              <p className="pb-1">Height is stories × 3 m from the USACE inventory. Unknown heights are drawn flat and dashed, never guessed.</p>
             </>
           )}
-          <p>Faint fill: low confidence. Click a level to hide it.</p>
+          {extra}
+          <p className="pt-1">Faint fill: less certain.</p>
         </div>
       )}
     </div>

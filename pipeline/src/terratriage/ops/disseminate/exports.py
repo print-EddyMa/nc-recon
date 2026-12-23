@@ -33,6 +33,7 @@ from .. import DISCLAIMER, OPS_OUT
 from ..analyze.classes import FEMA, FEMA_LABEL
 from ..guard import csv_cell
 from ..provenance import utc_now
+from . import words
 
 # ColorBrewer YlOrRd (colour-blind + print safe); no-damage = neutral grey
 COLORS = {"no_damage": "#9e9e9e", "affected": "#fecc5c", "minor": "#fd8d3c",
@@ -150,7 +151,6 @@ def fema_ia_rows(fc: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[list[d
         lvl = field_lvl or p.get("damage_level")
         fema = p.get("fema") or {}
         probs = p.get("damage_probs") or {}
-        reasons = [r.replace("_", " ").lower() for r in (p.get("review_reasons") or [])]
         if field_lvl:
             remote = p.get("damage_level")
             narrative = (f"Field assessed by {fr.get('by') or 'an inspector'} on {(fr.get('utc') or '')[:10]} "
@@ -158,9 +158,9 @@ def fema_ia_rows(fc: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[list[d
                          f"{FEMA_LABEL.get(remote, remote) if remote else 'not made'}.")
         elif lvl:
             narrative = (f"Remote assessment by NC Recon from imagery dated "
-                         f"{fema.get('IMG_DATE') or fema.get('IMG_DATE_RANGE') or 'unknown'}; "
-                         f"P({FEMA_LABEL.get(lvl, lvl)}) = {round(100 * (probs.get(lvl) or 0))}%"
-                         + (f"; verify first: {', '.join(reasons)}" if p.get("needs_review") else "")
+                         f"{words.dates(fema.get('IMG_DATE') or fema.get('IMG_DATE_RANGE'))}; "
+                         f"{round(100 * (probs.get(lvl) or 0))}% likely {FEMA_LABEL.get(lvl, lvl)}"
+                         + (f"; verify first: {words.review(p.get('review_reasons'))}" if p.get("needs_review") else "")
                          + ". Not field verified.")
         else:
             narrative = "In the structure inventory but not assessed (no footprint seen in the imagery). Not field verified."
@@ -234,7 +234,7 @@ def _flat(p: dict[str, Any], responder: dict[str, Any] | None,
         "damage_level": FEMA_LABEL.get(lvl, "Not assessed") if lvl else "Not assessed",
         "confidence": p.get("confidence"),
         "needs_review": p.get("needs_review"),
-        "review_reasons": ";".join(p.get("review_reasons") or []),
+        "review_reasons": words.review(p.get("review_reasons")),
         "p_no_damage": probs.get("no_damage"), "p_affected": probs.get("affected"),
         "p_minor": probs.get("minor"), "p_major": probs.get("major"),
         "p_destroyed": probs.get("destroyed"),
@@ -387,9 +387,11 @@ def _kml(area, rows, geoms, path) -> str:
     inv = {FEMA_LABEL[c]: c for c in FEMA}
     for r, g in zip(rows, geoms):
         lvl = inv.get(r["damage_level"])
-        desc = (f"Damage: {r['damage_level']} (confidence {r['confidence']})<br/>"
-                f"Needs review: {r['needs_review']} {r['review_reasons']}<br/>USNG: {r['usng_10m']}<br/>"
-                f"{DISCLAIMER}")
+        sure = f", {round(100 * r['confidence'])}% likely" if r["confidence"] else ""
+        desc = "<br/>".join(x for x in (
+            f"<b>{escape(r['damage_level'])}</b>{sure}", escape(r.get("address") or ""), f"USNG {r['usng_10m']}",
+            f"Check first: {escape(r['review_reasons'])}" if r["needs_review"] and r["review_reasons"] else "",
+            "Read from imagery, not verified on the ground.") if x)
         if g.geom_type == "Polygon":
             coords = " ".join(f"{x:.7f},{y:.7f}" for x, y in g.exterior.coords)
             geom = f"<Polygon><outerBoundaryIs><LinearRing><coordinates>{coords}</coordinates></LinearRing></outerBoundaryIs></Polygon>"

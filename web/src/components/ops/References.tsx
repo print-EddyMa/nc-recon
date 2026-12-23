@@ -50,10 +50,7 @@ export default function References({ areaId, onAny }: { areaId: string; onAny?: 
     );
   return (
     <div className="divide-y divide-line">
-      <p className="pt-4 pb-3 text-xs leading-relaxed text-ink-dim">
-        {refs.length} independent record{refs.length > 1 ? "s" : ""} cover this area. None is an accuracy figure:
-        each was made at a different time, by a different method.
-      </p>
+      <h2 className="pb-2 pt-4 text-sm font-semibold text-ink">Compared with field records</h2>
       {refs.map((r) =>
         r.source === "lidar" ? (
           <LidarRef key={r.source} r={r} />

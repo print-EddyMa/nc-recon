@@ -4,7 +4,7 @@
  * it, and a resend never files twice. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Button, Empty, Icon, Spinner, Tabs, Tag } from "../components/ui/kit";
+import { Button, Empty, Icon, Segmented, Spinner, Tabs, Tag } from "../components/ui/kit";
 import { API_URL } from "../lib/catalog";
 import { authHeaders, FEMA_HEX, type FemaClass } from "../lib/ops";
 import { PlaceSearch, type Place } from "../components/ui/PlaceSearch";
@@ -351,7 +351,7 @@ function Capture({ keyed }: { keyed: boolean }) {
                 <>At {place.label}</>
               ) : (
                 <>
-                  Location within about {Math.round(fix.acc)} m
+                  Location within about {Math.round(fix.acc * 3.28)} ft
                   {fix.acc > 40 && " (move into the open for a better fix)"}
                 </>
               )}
@@ -360,7 +360,7 @@ function Capture({ keyed }: { keyed: boolean }) {
               <Choice on={pick === "auto"} onClick={() => setPick("auto")}>
                 <span className="text-ink">The nearest building</span>
                 <span className="text-xs text-ink-faint">
-                  {near === null ? "found when the report is sent" : near.length ? "" : "none known within 120 m"}
+                  {near === null ? "found when the report is sent" : near.length ? "" : "none known within 400 ft"}
                 </span>
               </Choice>
               {(near ?? []).map((b) => {
@@ -369,7 +369,7 @@ function Capture({ keyed }: { keyed: boolean }) {
                   <Choice key={id} on={pick === id} onClick={() => setPick(id)}>
                     <span className="flex items-center gap-2 text-ink">
                       {occLabel(b.occupancy)}
-                      <span className="tnum font-mono text-xs text-ink-faint">{Math.round(b.distance_m)} m</span>
+                      <span className="tnum font-mono text-xs text-ink-faint">{Math.round(b.distance_m * 3.28)} ft</span>
                     </span>
                     <span className="text-xs text-ink-faint">
                       {b.area ? areaName(b.area) : "County baseline"}
@@ -466,7 +466,7 @@ function Capture({ keyed }: { keyed: boolean }) {
       )}
       {!keyed && (
         <p className="text-center text-xs text-ink-faint">
-          Sent without a key, this waits for the county to confirm it. Only the county sees the photo and notes. In danger? Call 911.
+          The county confirms this before it counts. Only the county sees the photo and notes. In danger? Call 911.
         </p>
       )}
     </div>
@@ -561,7 +561,7 @@ function Reports({ me }: { me: Me }) {
               <button
                 onClick={() => void downloadReferrals().catch((e: Error) => toast.error(e.message))}
                 title="Homes needing muck-out, tarps, trees or debris help, for NC VOAD partners. No names, notes or photos."
-                className="h-7 whitespace-nowrap rounded-full border border-line px-3 text-ink-dim hover:text-ink"
+                className="h-7 whitespace-nowrap rounded border border-line px-3 text-ink-dim hover:text-ink"
               >
                 Volunteer list (CSV)
               </button>
@@ -569,17 +569,18 @@ function Reports({ me }: { me: Me }) {
           </div>
         </div>
       )}
-      <div className="mt-3 flex flex-wrap gap-1.5">
-        {(["", "unconfirmed", "confirmed", "unrated"] as const).map((s) => (
-          <button
-            key={s || "all"}
-            onClick={() => setStatus(s)}
-            aria-pressed={status === s}
-            className={`h-9 rounded-full border px-3.5 text-[13px] md:h-7 md:px-3 md:text-xs ${status === s ? "border-accent bg-accent-soft text-ink" : "border-line text-ink-dim"}`}
-          >
-            {s ? { unconfirmed: "To check", confirmed: "Confirmed", unrated: "Can't tell" }[s] : "All"}
-          </button>
-        ))}
+      <div className="mt-3">
+        <Segmented
+          label="Show"
+          value={status}
+          onChange={setStatus}
+          items={[
+            { id: "", label: "All" },
+            { id: "unconfirmed", label: "To check" },
+            { id: "confirmed", label: "Confirmed" },
+            { id: "unrated", label: "Can't tell" },
+          ]}
+        />
       </div>
       {!me.keyed && !!rows?.length && (
         <p className="mt-3 text-xs text-ink-faint">Photos, notes and confirming a report need a county key (the key at the top right).</p>
@@ -628,7 +629,6 @@ function ReportRow({ r, canReview, onChanged }: { r: FieldReport; canReview: boo
           </div>
           <div className="truncate text-xs text-ink-dim">
             {r.area ? areaName(r.area) : r.county_fips ? "County baseline" : "Not linked to a building"}
-            {r.link_m != null && ` · ${Math.round(r.link_m)} m`}
           </div>
           <div className="truncate text-xs text-ink-faint">
             {r.reporter ? `${r.reporter} · ` : ""}{when.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}

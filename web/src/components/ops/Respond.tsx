@@ -121,8 +121,7 @@ export default function Respond({
             </Button>
           }
         >
-          Lifelines, roads and who is cut off, landing-zone candidates, priority sectors, losses and debris, and
-          supplies for the first 72 to 96 hours. Takes a minute or two.
+          Lifelines, who is cut off, landing zones, search order and supplies. Takes a minute or two.
         </Empty>
       </div>
     );
@@ -145,34 +144,14 @@ export default function Respond({
 
       {/* --- what was read --- */}
       {s.coverage != null && (
-        <div className="mt-3 rounded border border-line p-2.5 text-xs">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-ink">
-              Read <b className="tnum font-mono">{n0(s.buildings_assessed)}</b> of{" "}
-              <span className="tnum font-mono">{n0(s.buildings_assessed + (s.buildings_not_assessed ?? 0))}</span> buildings
-            </span>
-            <span className="tnum font-mono font-semibold text-ink">{Math.round((s.coverage ?? 0) * 100)}%</span>
-          </div>
-          <div className="bar-track mt-1.5 h-1">
-            <div className="bar-fill bg-accent" style={{ width: `${Math.round((s.coverage ?? 0) * 100)}%` }} />
-          </div>
-          {s.buildings_not_assessed > 0 && (
-            <p className="mt-1.5 text-ink-faint">
-              {n0(s.buildings_not_assessed)} have no outline and were not read: unknown, never undamaged.
-            </p>
-          )}
-          {(s.reading_notes ?? []).length > 0 && (
-            <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-ink-dim">
-              {s.reading_notes.map((n) => (
-                <li key={n}>{n}</li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <p className="mt-3 text-xs text-ink-dim">
+          Based on <b className="tnum font-mono text-ink">{n0(s.buildings_assessed)}</b> buildings read from imagery
+          {s.buildings_not_assessed > 0 ? `; ${n0(s.buildings_not_assessed)} could not be read` : ""}.
+        </p>
       )}
 
       {/* --- status: lifelines --- */}
-      <Block title="Lifelines" note="Estimated from open data. Grey is unknown, never fine.">
+      <Block title="Lifelines" note={undefined}>
         <ul className="divide-y divide-line border-y border-line">
           {(r.resources?.lifelines ?? s.lifelines.map((l) => ({ ...l, facilities: 0, disrupted: 0, at_risk: 0, not_assessed: 0, first_look: [] }) as Lifeline)).map(
             (l) => (
@@ -180,12 +159,11 @@ export default function Respond({
             ),
           )}
         </ul>
-        {r.resources?.status_rule && <p className="mt-2 text-xs leading-snug text-ink-faint">{r.resources.status_rule}</p>}
       </Block>
 
       {/* --- water and power, same list style --- */}
       {(r.water || r.power) && (
-        <Block title="Water and power" note="Public water systems over the area, private wells, live outages.">
+        <Block title="Water and power" note={undefined}>
           <ul className="divide-y divide-line border-y border-line">
             {(r.water?.systems ?? []).map((w) => (
               <WaterRow key={w.pwsid} w={w} />
@@ -230,28 +208,26 @@ export default function Respond({
               {r.power?.note && <p className="mt-0.5 pl-5 text-xs text-ink-faint">{r.power.note}</p>}
             </li>
           </ul>
-          {r.water?.note && r.water.systems.length > 0 && <p className="mt-2 text-xs text-ink-faint">{r.water.note}</p>}
         </Block>
       )}
 
       {/* --- impact: access --- */}
       {sc && (
-        <Block title="Who is cut off" note="No road path out of a box 6 km around the area.">
+        <Block title="Who is cut off" note={undefined}>
           <div className="space-y-2.5">
             <Scenario label="Known road blocks" detail="Mapped landslides and reported closures" c={sc.known_blocks} max={s.buildings_assessed} />
             <Scenario
-              label="Plus debris"
-              detail="Roads beside destroyed buildings also blocked"
+              label="Likely"
+              detail="Also roads beside destroyed buildings"
               c={sc.plus_debris}
               max={s.buildings_assessed}
-              tag="realistic"
             />
             <Scenario
               label="Worst case"
-              detail="Every bridge out: a planning bound, not a finding"
+              detail="Every bridge out"
               c={sc.worst_case}
               max={s.buildings_assessed}
-              tag="bound"
+              bound
             />
           </div>
           {r.access && (
@@ -282,7 +258,7 @@ export default function Respond({
 
       {/* --- actions: sectors --- */}
       {r.sectors.length > 0 && (
-        <Block title="Search priority by grid square" note="US National Grid 1 km squares, most people in severe damage first.">
+        <Block title="Search first" note={undefined}>
           <table className="tnum w-full text-xs">
             <thead>
               <tr className="text-xs text-ink-faint">
@@ -315,13 +291,7 @@ export default function Respond({
       {/* --- actions: landing zones --- */}
       {r.landing && r.landing.candidates.length > 0 && (
         <Block title="Helicopter landing candidates" note={undefined}>
-          <p className="mb-2 flex gap-2 rounded border border-st-warn/40 bg-st-warn/10 p-2 text-xs leading-snug text-ink">
-            <Icon name="alert" className="mt-px h-3.5 w-3.5 text-st-warn" />
-            <span>
-              {r.landing.caveat ??
-                "Map candidates for reconnaissance, not approved landing zones. Use the aviation unit's own standard."}
-            </span>
-          </p>
+          <p className="mb-2 text-xs text-st-warn">Not approved. Scout each one before use.</p>
           <ul className="divide-y divide-line">
             {r.landing.candidates.slice(0, 6).map((z) => (
               <li key={z.usng}>
@@ -351,7 +321,7 @@ export default function Respond({
       )}
 
       {/* --- needs --- */}
-      <Block title="Supplies, first 72 to 96 hours" note={r.needs.note}>
+      <Block title="Supplies, first 72 to 96 hours" note={undefined}>
         <div className="grid grid-cols-3 gap-2">
           <Need v={n0(r.needs.water_litres_per_day)} unit="L water / day" />
           <Need v={n0(r.needs.meals_per_day)} unit="meals / day" />
@@ -396,9 +366,13 @@ export default function Respond({
         </Block>
       )}
 
-      {(r.notes.length > 0 || Object.keys(r.errors).length > 0) && (
-        <Disclosure title="Notes" meta={r.notes.length + Object.keys(r.errors).length}>
+      <Disclosure title="How these are worked out">
           <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-ink-dim">
+            {[r.resources?.status_rule, r.water?.note, r.needs.note, r.landing?.caveat, ...(s.reading_notes ?? [])]
+              .filter((n): n is string => !!n)
+              .map((n) => (
+                <li key={n}>{n}</li>
+              ))}
             {r.notes.map((n) => (
               <li key={n}>{n}</li>
             ))}
@@ -408,9 +382,7 @@ export default function Respond({
               </li>
             ))}
           </ul>
-        </Disclosure>
-      )}
-      <p className="mt-3 text-xs leading-snug text-ink-faint">{r.disclaimer}</p>
+      </Disclosure>
     </div>
   );
 }
@@ -515,26 +487,25 @@ function Scenario({
   detail,
   c,
   max,
-  tag,
+  bound,
 }: {
   label: string;
   detail: string;
   c: { isolated_buildings: number; isolated_people_est: number; isolated_major_or_destroyed: number };
   max: number;
-  tag?: "realistic" | "bound";
+  bound?: boolean;
 }) {
   const w = Math.min(100, (c.isolated_buildings / Math.max(1, max)) * 100);
   return (
     <div>
       <div className="flex items-baseline gap-2">
         <span className="text-xs font-semibold text-ink">{label}</span>
-        {tag && <Tag tone={tag === "realistic" ? "accent" : "neutral"}>{tag}</Tag>}
         <span className="tnum ml-auto font-mono text-xs text-ink">
           <b>{n0(c.isolated_people_est)}</b> <span className="text-ink-faint">people · {n0(c.isolated_buildings)} bldgs</span>
         </span>
       </div>
       <div className="bar-track mt-1 h-1.5">
-        <div className={`bar-fill ${tag === "bound" ? "bg-ink-faint" : "bg-st-bad"}`} style={{ width: `${w}%` }} />
+        <div className={`bar-fill ${bound ? "bg-ink-faint" : "bg-st-bad"}`} style={{ width: `${w}%` }} />
       </div>
       <div className="mt-0.5 text-xs text-ink-faint">{detail}</div>
     </div>

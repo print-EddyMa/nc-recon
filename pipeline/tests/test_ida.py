@@ -118,7 +118,7 @@ def test_missing_access_is_said_not_guessed(area):
     (area / "t.response.json").unlink()
     out = ida.build("t")
     assert out["inaccessible"] is None
-    assert "Not computed for this run" in open(out["files"]["narrative"], encoding="utf-8").read()
+    assert "Not computed yet" in open(out["files"]["narrative"], encoding="utf-8").read()
 
 
 def test_xlsx_neutralises_formulas_and_bad_xml(tmp_path):

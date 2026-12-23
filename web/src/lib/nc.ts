@@ -84,6 +84,8 @@ export interface NCPointProps {
   emergency?: string | null;
   /** excessive rainfall outlook only: 1, 2 or 3 days out */
   day?: number;
+  /** road closures only: every lane shut (not a shoulder or one lane) */
+  full_closure?: boolean;
 }
 
 export type NCPointFC = GeoJSON.FeatureCollection<GeoJSON.Point, NCPointProps>;
@@ -107,6 +109,7 @@ export interface NCResult<T = NCPointFC> {
   headline?: string;
 }
 
+const HOUR = 3_600_000;
 const BASE = import.meta.env.BASE_URL;
 const emptyPts = (): NCPointFC => ({ type: "FeatureCollection", features: [] });
 const emptyGeom = (): NCGeomFC => ({ type: "FeatureCollection", features: [] });
@@ -356,6 +359,25 @@ async function _ncAlerts(): Promise<NCResult<NCGeomFC>> {
   }
 }
 
+/** Counties and end time, the same words the server writes. */
+function whereUntil(p: Record<string, unknown>): string {
+  let parts = String(p.areaDesc ?? "").split(";").map((a) => a.trim()).filter(Boolean);
+  // a watch can cover several states; zone codes run in the same order as the names
+  const codes = (p.geocode as { UGC?: string[] } | undefined)?.UGC ?? [];
+  if (codes.length === parts.length) {
+    const here = parts.filter((_, i) => codes[i].startsWith("NC"));
+    if (here.length) parts = here;
+  }
+  const nc = parts.filter((a) => a.endsWith(", NC")).map((a) => a.slice(0, -4));
+  const all = nc.length ? nc : parts;
+  const where = all.slice(0, 5).join(", ") + (all.length > 5 ? ` and ${all.length - 5} more` : "");
+  const t = Date.parse(String(p.ends ?? p.expires ?? ""));
+  if (!Number.isFinite(t)) return where;
+  const d = new Date(t);
+  const day = d.toDateString() === new Date().toDateString() ? "" : `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, `;
+  return `${where} · until ${day}${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(":00", "")}`;
+}
+
 function nwsToFC(raw: GeoJSON.FeatureCollection): NCGeomFC {
   const feats: NCGeomFC["features"] = [];
   (raw.features ?? []).forEach((f, i) => {
@@ -377,7 +399,7 @@ function nwsToFC(raw: GeoJSON.FeatureCollection): NCGeomFC {
         id: `nws-${String(f.id ?? p.id ?? `idx${i}`)}`,
         layer: "alert",
         title: event,
-        detail: String(p.headline ?? p.areaDesc ?? ""),
+        detail: whereUntil(p),
         severity: isPriority ? Math.max(sev, 2) : sev,
         category: String(p.severity ?? "Unknown"),
         url: String(p.id ?? ""),
@@ -426,7 +448,7 @@ async function _ncCameras(): Promise<NCResult<NCPointFC>> {
     disabled: data.features.length === 0,
     reason:
       data.features.length === 0
-        ? "Run `npm run refresh-nc` to pull the DriveNC camera set. Cameras give a literal ground-truth view next to a flood or fire risk area."
+        ? "DriveNC is not answering"
         : undefined,
     source: `NCDOT DriveNC · ${live ? "live" : snapLabel(asOf)}`,
     fetchedAt: now,
@@ -462,7 +484,7 @@ async function _ncClosures(): Promise<NCResult<NCPointFC>> {
     disabled: data.features.length === 0,
     reason:
       data.features.length === 0
-        ? "Run `npm run refresh-nc` to pull DriveNC road closures + incidents."
+        ? "DriveNC is not answering"
         : undefined,
     source: `NCDOT DriveNC · ${live ? "live" : snapLabel(asOf)}`,
     fetchedAt: now,
@@ -481,16 +503,18 @@ export const ncClosures = () => memoFeed("closures", _ncClosures);
 // --------------------------------------------------------------------------- //
 async function _ncFiman(): Promise<NCResult<NCPointFC>> {
   const now = Date.now();
-  const { data, live, asOf } = await liveOrSnapshot("fiman", "fiman_snapshot.geojson", emptyPts);
+  const { data, live, asOf } = await liveOrSnapshot<NCPointFC & { observed?: number | null }>(
+    "fiman", "fiman_snapshot.geojson", emptyPts);
   const n = data.features.length;
+  const behind = live && data.observed ? now - data.observed : 0;
   const flooding = data.features.filter((f) => f.properties.severity >= 2).length;
   const near = data.features.filter((f) => f.properties.severity === 1).length;
   return {
     data,
-    stale: !live,
+    stale: !live || behind > 2 * HOUR,
     disabled: n === 0,
-    reason: n === 0 ? "Needs the NC Recon server: NCEM's FIMAN service has no browser access." : undefined,
-    source: `NCEM FIMAN · ${live ? "live" : snapLabel(asOf)}`,
+    reason: n === 0 ? "The state gauge service is not answering." : undefined,
+    source: `NCEM FIMAN · ${!live ? snapLabel(asOf) : behind > 2 * HOUR ? `readings ${Math.round(behind / HOUR)} h old` : "live"}`,
     fetchedAt: now,
     headline: !n
       ? undefined
@@ -503,19 +527,29 @@ async function _ncFiman(): Promise<NCResult<NCPointFC>> {
 }
 export const ncFiman = () => memoFeed("fiman", _ncFiman);
 
-type PowerFC = NCGeomFC & { totals?: { customers_out: number; customers_served: number; counties_out: number } };
+type PowerFC = NCGeomFC & {
+  observed?: number | null;
+  /** null when Duke's service answers but its numbers have stopped changing */
+  totals?: { customers_out: number; customers_served: number; counties_out: number } | null;
+};
 async function _ncPower(): Promise<NCResult<NCGeomFC>> {
   const now = Date.now();
   const { data, live, asOf } = await liveOrSnapshot<PowerFC>("power", "power_snapshot.geojson", emptyGeom);
   const out = data.totals?.customers_out ?? 0;
+  const stopped = live && data.totals === null;
+  const since = data.observed
+    ? new Date(data.observed).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+    : null;
   return {
     data,
-    stale: !live,
-    disabled: !live && data.features.length === 0,
-    reason: !live ? "Needs the NC Recon server for Duke Energy's outage service." : undefined,
+    stale: !live || stopped,
+    disabled: stopped || (!live && data.features.length === 0),
+    reason: stopped
+      ? since ? `Duke Energy feed stopped ${since}` : "Duke Energy feed stopped"
+      : !live ? "Duke Energy's service is not answering" : undefined,
     source: `Duke Energy outage map · ${live ? "live" : snapLabel(asOf)}`,
     fetchedAt: now,
-    headline: live
+    headline: live && !stopped
       ? out
         ? `${out.toLocaleString()} customers out in ${data.totals?.counties_out ?? 0} counties`
         : "no Duke Energy outages"
@@ -1206,14 +1240,14 @@ export const ncFemaHistory = () => memoFeed("fema", _ncFemaHistory);
 function headlineFor(feats: NCPointFC["features"]): string {
   const elevated = feats.filter((f) => f.properties.severity >= 2).length;
   const watch = feats.filter((f) => f.properties.severity === 1).length;
-  if (elevated) return `${elevated} at moderate+ flood`;
-  if (watch) return `${watch} at action/minor`;
+  if (elevated) return `${elevated} at moderate flood or above`;
+  if (watch) return `${watch} near or at minor flood`;
   const live = feats.filter((f) => f.properties.severity >= 0).length;
   return `${live} gauges below flood stage`;
 }
 
 function alertHeadline(feats: NCGeomFC["features"]): string {
-  if (!feats.length) return "No active NC alerts";
+  if (!feats.length) return "none active";
   const top = feats.filter((f) => f.properties.severity >= 3).length;
   return top
     ? `${feats.length} active · ${top} severe`

@@ -54,6 +54,18 @@ def test_news_merges_bing_and_google_keeps_images_and_reads_the_county(monkeypat
     assert out[1]["county"] == "Burke" and out[1]["image"] is None
 
 
+def test_news_is_about_north_carolina():
+    ok = lambda t, u="https://x/story", o="": incidents._in_nc(t, u, "2026-12-01", o)  # noqa: E731
+    assert ok("Flooding closes roads in Asheville") and ok("Tornado hits Burke County", o="WLOS")
+    assert not ok("Tornado hits Burke County", o="Augusta Chronicle")        # Georgia's Burke County
+    assert not ok("Texas tornado leaves thousands without power")
+    assert not ok("North Carolina flooding", "https://x/2026/10/11/story")   # an old story, re-dated by the feed
+
+
+def test_report_places_read_as_towns():
+    assert [incidents._place(x) for x in ("1 E ANDREWS", "2.5 SSW Lake Lure", "BOONE")] == ["Andrews", "Lake Lure", "Boone"]
+
+
 def test_route_serves_the_cache_and_names_failed_sources(monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("upstream down")

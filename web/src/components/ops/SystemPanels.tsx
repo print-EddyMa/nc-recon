@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { API_URL } from "../../lib/catalog";
-import { HIDDEN, ROW_STATUS, STATUS_WORD, useHealth } from "../../lib/health";
+import { ROW_STATUS, STATUS_WORD, WITHOUT, pretty, shownSources, useHealth } from "../../lib/health";
 import { loadMe } from "../../lib/county";
 import {
   ago,
@@ -21,7 +21,8 @@ import { useOffline } from "../../lib/offline";
 /** Top-bar button: one dot that summarises every source, a list on click. */
 export function SourcesButton() {
   const { h, err, load, refreshing } = useHealth();
-  const rows = h?.sources.filter((s) => !HIDDEN.has(s.source)) ?? [];
+  const rows = shownSources(h);
+  const away = rows.filter((s) => s.status === "down" || s.status === "stale");
   const down = rows.filter((s) => s.status === "down").length;
   const stale = rows.filter((s) => s.status === "stale").length;
   // offline the feeds cannot be checked: unknown, never a green "OK"
@@ -33,15 +34,7 @@ export function SourcesButton() {
     ? "No service"
     : offline
       ? "Sources not checked"
-      : err
-      ? "Status unavailable"
-      : down
-        ? `${down} source${down > 1 ? "s" : ""} down`
-        : stale
-          ? `${stale} feed${stale > 1 ? "s" : ""} delayed`
-          : h
-            ? "Sources OK"
-            : "Checking…";
+      : "Sources";
   return (
     <Popover
       label="Data sources"
@@ -54,6 +47,7 @@ export function SourcesButton() {
         >
           <Dot status={overall} />
           <span className="hidden md:inline">{word}</span>
+          <span className="sr-only">{away.length ? `, ${away.length} not up to date` : ""}</span>
         </button>
       )}
     >
@@ -65,24 +59,25 @@ export function SourcesButton() {
           </span>
         )}
       </div>
-      {down > 0 && (
-        <p className="mt-1 text-[13px] text-st-bad" role="status">
-          New assessments may fail or lose detail while a source is down.
-        </p>
-      )}
+      {h && !away.length && <p className="mt-1 text-[13px] text-ink-dim">All {rows.length} are answering.</p>}
       {err && !h && <p className="mt-2 text-sm text-ink-dim">The assessment service did not answer.</p>}
-      <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto pr-1">
-        {rows.map((s) => (
-          <li key={s.source} className="flex items-center gap-2 text-[13px]" title={s.detail}>
-            <Dot status={ROW_STATUS[s.status]} />
-            <span className="flex-1 truncate text-ink">{s.source.replace(/_/g, " ")}</span>
-            <span className={`tnum font-mono text-xs ${s.status === "down" ? "text-st-bad" : "text-ink-faint"}`}>
-              {STATUS_WORD[s.status]}
-              {s.status === "ok" && s.data_age_s != null ? ` · ${fmtAge(s.data_age_s)}` : ""}
-            </span>
-          </li>
-        ))}
-      </ul>
+      {away.length > 0 && (
+        <ul className="mt-2 max-h-72 space-y-2 overflow-y-auto pr-1">
+          {away.map((s) => (
+            <li key={s.source} className="text-[13px]">
+              <div className="flex items-center gap-2">
+                <Dot status={ROW_STATUS[s.status]} />
+                <span className="flex-1 truncate text-ink">{pretty(s.source)}</span>
+                <span className="text-xs text-ink-faint">
+                  {STATUS_WORD[s.status]}
+                  {s.status === "stale" && s.data_age_s != null ? `, ${fmtAge(s.data_age_s)}` : ""}
+                </span>
+              </div>
+              {WITHOUT[s.source] && <p className="pl-4 text-xs text-ink-dim">{WITHOUT[s.source]}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="mt-3 flex items-center justify-between gap-2">
         {h && (
           <Button size="sm" disabled={refreshing} busy={refreshing} onClick={() => load(true)}>
@@ -90,7 +85,7 @@ export function SourcesButton() {
           </Button>
         )}
         <a href="#/sources" className="text-xs text-ink-dim underline hover:text-ink">
-          Licences and uses
+          All sources
         </a>
       </div>
     </Popover>

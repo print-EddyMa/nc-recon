@@ -37,14 +37,16 @@ from typing import Any
 from .. import DISCLAIMER, OPS_OUT
 from ..analyze.classes import FEMA, FEMA_LABEL
 from ..provenance import utc_now
-from . import xlsx
+from . import words, xlsx
 from .exports import FEMA_IA_FIELDS, _flat, fema_ia_rows, state_name
 
 PDA_GUIDE = "https://www.fema.gov/sites/default/files/documents/fema_rd_pda-guide_07012025.pdf"
 LEVELS = ("destroyed", "major", "minor", "affected", "unaffected")
 DWELLINGS = (("single_family", "Single family"), ("multi_family", "Multi-family"),
              ("manufactured_home", "Manufactured home"), ("", "Type unknown"))
-ASK_LOCAL = "Not observed from imagery. To be completed by the local official."
+ASK_LOCAL = "Local official to complete."
+# USACE National Structure Inventory foundation codes
+FOUNDATION = {"C": "crawl space", "B": "basement", "S": "slab", "P": "pier", "I": "pile", "F": "fill", "W": "solid wall"}
 FLOOD = ("riverine_flood", "flash_flood", "coastal_surge")
 
 
@@ -195,18 +197,18 @@ def build(area: str, out_dir: str | None = None) -> dict[str, Any]:
     summary_rows.append(["Homes in the inventory but not assessed", lvl_total["not_assessed"],
                          "no footprint seen in the imagery: unknown, not undamaged"])
     for c in ("destroyed", "major", "minor", "affected"):
-        summary_rows.append([f"Expected homes {FEMA_LABEL[c]} (sum of probabilities)", round(expected[c], 1),
+        summary_rows.append([f"Expected homes {FEMA_LABEL[c]} (sum of probabilities)", round(expected[c]),
                              "use as the central estimate"])
     summary_rows += [
         ["Homes inaccessible (no road out, known blocks)", inacc_known if iso is not None else None,
-         "FEMA definition: no route to the home" if iso is not None else "run the response products first"],
+         "FEMA definition: no route to the home" if iso is not None else "open the Respond tab and choose Rebuild first"],
         ["Homes inaccessible if debris blocks roads", inacc_debris if iso is not None else None, "possible, not confirmed"],
         ["Manufactured homes Major or Destroyed", severe_mh, "most likely level"],
         ["Homes to verify first (needs review)", review, "uncertain or severe calls"],
         ["Businesses with any damage (commercial, industrial, agricultural)", sum(business.values()),
          "occupancy from USACE NSI"],
         ["Non-residential structures left out of the IA rows", non_homes, ""],
-        ["Imagery dates", ", ".join(img_dates) or img_range or "unknown", ""],
+        ["Imagery dates", ", ".join(map(words.dates, img_dates)) or words.dates(img_range), ""],
         ["Validation", note, ""],
     ]
     by_type = [[lab] + [by.get((lv, code), 0) for lv in LEVELS] + [sum(by.get((lv, code), 0) for lv in LEVELS)]
@@ -282,7 +284,7 @@ def build(area: str, out_dir: str | None = None) -> dict[str, Any]:
              "inacc_debris": inacc_debris, "iso_computed": iso is not None, "severe": severe,
              "severe_mh": severe_mh, "review": review, "business": dict(business), "streets": streets,
              "sectors": sectors, "clusters": clusters, "by": by, "hazards": hazards, "note": note,
-             "img": ", ".join(img_dates) or img_range or "unknown", "needs": (rsp or {}).get("needs") or {},
+             "img": ", ".join(map(words.dates, img_dates)) or words.dates(img_range), "needs": (rsp or {}).get("needs") or {},
              "impact": _load(f"{area}.impact.json") or {}, "props": props}
     p = os.path.join(d, f"{area}_pda_narrative.html")
     with open(p, "w", encoding="utf-8") as fh:
@@ -320,29 +322,29 @@ def narrative_html(area: str, run: dict[str, Any], state: str, generated: str, f
 
     hz = ", ".join(label(h) for h in f["hazards"]) or "not recorded"
     top = f["sectors"][:5]
-    conc = "; ".join(f"USNG {s['usng_1km']}: about {s['major_or_destroyed_expected']:g} of {_n(s['buildings'], 'building')} "
-                     "expected Major or Destroyed" for s in top) or "No sector ranking (response products not run)."
+    conc = "; ".join(f"USNG {s['usng_1km']}: about {round(s['major_or_destroyed_expected'])} of {_n(s['buildings'], 'building')} "
+                     "expected Major or Destroyed" for s in top) or "Not ranked yet."
     remote = ("If every bridge in the area were out, these groups would have no road out: "
               + "; ".join(f"{_n(c['buildings'], 'building')} near USNG {c['usng']}" for c in f["clusters"][:5])
               + ".") if f["clusters"] else ""
     blocked = [s for s in f["streets"] if s["confirmed"]]
     named = [s for s in blocked if not s["street"].startswith("Unnamed ")]
     unnamed = len(blocked) - len(named)
-    inacc_txt = ("Roads cut: " + "; ".join(f"{s['street']} ({s['reasons']})" for s in named[:12])
+    inacc_txt = ("Roads cut: " + ", ".join(s["street"] for s in named[:12])
                  if named else "No mapped landslide or reported closure cuts a named road in this area.")
     if len(named) > 12:
-        inacc_txt += f"; and {len(named) - 12} more named roads"
+        inacc_txt += f" and {len(named) - 12} more named roads"
     if unnamed:
-        inacc_txt += f"; plus {_n(unnamed, 'unnamed driveway or service road', 'unnamed driveways or service roads')}"
-    inacc_txt += ". Full list in the spreadsheet."
+        inacc_txt += f", plus {_n(unnamed, 'unnamed driveway or service road', 'unnamed driveways or service roads')}"
+    inacc_txt += ". Reasons and the full list are in the spreadsheet."
     by = f["by"]
     types = ", ".join(f"{lab.lower()} {sum(by.get((lv, code), 0) for lv in LEVELS)}" for code, lab in DWELLINGS)
     stories = Counter(int(p.get("stories")) for p in f["props"].values() if p.get("stories"))
     found = Counter(str(p.get("foundation_type")) for p in f["props"].values() if p.get("foundation_type"))
     struct_txt = (f"Homes by type: {types}."
-                  + (f" Stories (USACE NSI): " + ", ".join(f"{k}: {v}" for k, v in sorted(stories.items())) + "."
+                  + (" Stories: " + ", ".join(f"{v} with {k}" for k, v in sorted(stories.items())) + "."
                      if stories else "")
-                  + (f" Foundation codes (USACE NSI): " + ", ".join(f"{k}: {v}" for k, v in found.most_common(4)) + "."
+                  + (" Foundations: " + ", ".join(f"{v} {FOUNDATION.get(k, k)}" for k, v in found.most_common(4)) + "."
                      if found else ""))
     mh_total = sum(by.get((lv, "manufactured_home"), 0) for lv in LEVELS)
     mh_txt = (f"{f['severe_mh']} of {mh_total} manufactured homes are called Major or Destroyed."
@@ -355,8 +357,8 @@ def narrative_html(area: str, run: dict[str, Any], state: str, generated: str, f
     disp_txt = (f"About {disp} people expected displaced (homes Major or Destroyed, occupants from USACE NSI). "
                 "Where they are staying: " + ASK_LOCAL) if disp is not None else ASK_LOCAL
     svi = [t.get("svi_percentile") for t in (f["impact"].get("tracts") or []) if t.get("svi_percentile") is not None]
-    spec_txt = (f"CDC Social Vulnerability Index for the affected tracts: {', '.join(f'{v:.2f}' for v in svi[:6])} "
-                "(percentile; higher is more vulnerable). " + ASK_LOCAL) if svi else ASK_LOCAL
+    spec_txt = (f"CDC Social Vulnerability Index percentile for the affected tracts: {', '.join(f'{round(100 * v)}%' for v in svi[:6])} "
+                "(higher is more vulnerable). " + ASK_LOCAL) if svi else ASK_LOCAL
     trend = (f"{hz}. Of {f['homes']} homes, {lvl['destroyed']} Destroyed, {lvl['major']} Major, {lvl['minor']} Minor, "
              f"{lvl['affected']} Affected, {lvl['unaffected']} without visible damage and {lvl['not_assessed']} not "
              "assessed (most likely level from imagery).")
@@ -388,18 +390,20 @@ def narrative_html(area: str, run: dict[str, Any], state: str, generated: str, f
     ]
     rows = "".join(f'<tr><th scope="row">{i}</th><td><b>{_e(q)}</b><p class="{"ask" if a == ASK_LOCAL else ""}">'
                    f"{_e(a)}</p></td></tr>" for i, (q, a) in enumerate(items, start=1))
-    counts = "".join(f"<tr><td>{_e(FEMA_LABEL[c])}</td><td>{lvl[c]}</td><td>{f['expected'].get(c, 0):.1f}</td></tr>"
+    counts = "".join(f"<tr><td>{_e(FEMA_LABEL[c])}</td><td>{lvl[c]}</td><td>{round(f['expected'].get(c, 0))}</td></tr>"
                      for c in ("destroyed", "major", "minor", "affected"))
     inacc_line = (f"{f['inacc_known']} homes have no road out with known blocks; {f['inacc_debris']} more would be "
                   "cut off if debris also blocks roads." if f["iso_computed"] else
-                  "Not computed for this run: run the response products (Respond tab) and rebuild the packet.")
-    street_li = "".join(f"<li>{_e(s['street'])}: {_e(s['reasons'])}</li>" for s in named[:40])
+                  "Not computed yet. Open the area's Respond tab, choose Rebuild, then download this packet again.")
+    street_li = "".join(f"<li>{_e(s['street'])}: {_e(s['reasons'])}</li>" for s in named[:12])
+    if len(named) > 12:
+        street_li += f"<li>{len(named) - 12} more named roads, listed in the spreadsheet</li>"
     if unnamed:
         street_li += f"<li>{_e(_n(unnamed, 'unnamed driveway or service road', 'unnamed driveways or service roads'))}, listed in the spreadsheet</li>"
     street_li = street_li or "<li>None confirmed. Possible blocks (debris, unverified bridges) are in the spreadsheet.</li>"
-    sched_li = "".join(f"<li>USNG {_e(s['usng_1km'])}: {s['major_or_destroyed_expected']:g} expected Major or "
+    sched_li = "".join(f"<li>USNG {_e(s['usng_1km'])}: {round(s['major_or_destroyed_expected'])} expected Major or "
                        f"Destroyed, {s['cut_off_buildings']} cut off, {s['needs_review']} to verify</li>"
-                       for s in f["sectors"]) or "<li>Run the response products for a ranked schedule.</li>"
+                       for s in f["sectors"]) or "<li>Open the area's Respond tab, choose Rebuild, then download this packet again.</li>"
     title = f"Initial damage assessment: {(aoi.get('id') or area).replace('_', ' ').title()}"
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_e(title)}</title>
@@ -412,12 +416,12 @@ th[scope=row]{{width:2.2rem;color:#5b544a;font-weight:500}} td p{{margin:.2rem 0
 @media print{{body{{margin:0;max-width:none}} .warn{{break-inside:avoid}} tr{{break-inside:avoid}}}}
 </style></head><body>
 <h1>{_e(title)}</h1>
-<p class="meta">{_e(ev.get('name') or '')} · {_e(', '.join(ev.get('declarations') or []))} · {_e(aoi.get('county') or '')} County, {_e(state)} · imagery {_e(f['img'])} · generated {_e(generated)} · run {_e(run.get('run_id') or '')}</p>
+<p class="meta">{_e(ev.get('name') or '')} · {_e(', '.join(ev.get('declarations') or []))} · {_e(aoi.get('county') or '')} County, {_e(state)} · imagery {_e(f['img'])} · {_e(words.when(generated))}</p>
 <p class="warn"><b>Remote assessment.</b> {_e(f['note'])} {_e(DISCLAIMER)}</p>
 
 <h2>Joint PDA plan of action: Individual Assistance items</h2>
 <p><b>Methodology for validating degree of damage.</b> NC Recon's remote calls from imagery, with {f['review']} homes flagged to verify first. Validate the flagged homes and a sample of the rest door to door or by windshield survey, highest sectors first.</p>
-<table><thead><tr><th>Level</th><th>Homes (most likely level)</th><th>Expected (sum of probabilities)</th></tr></thead><tbody>{counts}</tbody></table>
+<table><thead><tr><th>Level</th><th>Homes at this most likely level</th><th>Expected homes</th></tr></thead><tbody>{counts}</tbody></table>
 <p><b>Homes inaccessible.</b> {_e(inacc_line)}</p>
 <p><b>Roads with a mapped landslide or reported closure.</b> Homes on them may still have another route; only homes with no route out count as inaccessible above. Possible blocks (debris, unverified bridges) are in the spreadsheet.</p><ul>{street_li}</ul>
 <p><b>Streets that have lost utility services:</b> {ASK_LOCAL}</p>
@@ -425,6 +429,6 @@ th[scope=row]{{width:2.2rem;color:#5b544a;font-weight:500}} td p{{margin:.2rem 0
 
 <h2>PDA narrative report (FEMA PDA guide, Appendix F)</h2>
 <table><tbody>{rows}</tbody></table>
-<p class="meta">Built by NC Recon from public imagery, building inventories and OpenStreetMap roads. FEMA PDA guide: {_e(PDA_GUIDE)}</p>
+<p class="meta">Reference {_e(run.get('run_id') or '')}. Built by NC Recon from public imagery, building inventories and OpenStreetMap roads. FEMA PDA guide: {_e(PDA_GUIDE)}</p>
 </body></html>
 """

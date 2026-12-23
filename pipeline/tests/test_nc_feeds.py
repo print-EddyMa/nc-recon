@@ -58,7 +58,35 @@ def test_fiman_severity_mapping():
     assert [nc_feeds._fiman_severity(c) for c in (None, 0, 1, 2, 3, 4)] == [-1, 0, 1, 2, 3, 3]
 
 
-def test_duke_outages_only_counties_with_customers_out(served):
+def test_duke_outages_that_stopped_updating_are_not_zero(served):
+    fc = nc_feeds.duke_outages()                                   # fixture rows are months old
+    assert fc["totals"] is None and fc["features"] == [] and fc["observed"] > 0
+
+
+ROW = {"id": 1, "roadwayName": "NC 9", "eventSubType": "otherWeatherIncident", "isFullClosure": True,
+       "laneDescription": "All lanes closed.", "endDate": "1/8/27, 5:00 PM",
+       "description": "Flooding on NC 9 Both Directions in Polk County from Carol Ln to  US 74 ALT. All lanes "
+                      "closed. Id: 9<div class='cellSpacer'><b>Comments:</b> from here to there</div>"}
+
+
+def test_closures_are_named_from_the_list(monkeypatch):
+    def fake(url, params=None, **kw):
+        if "/List/" in url:
+            return {"data": [ROW] if "Closures" in url else []}
+        if url.endswith("Closures"):
+            return {"item2": [{"itemId": "1", "location": [35.3, -82.2]}, {"itemId": "2", "location": [35.4, -82.2]}]}
+        return {"item2": []}
+
+    monkeypatch.setattr(nc_feeds, "http_json", fake)
+    a, b = nc_feeds.drivenc_closures()["features"]
+    assert a["properties"]["title"] == "NC 9, Polk County" and a["properties"]["full_closure"] is True
+    assert a["properties"]["detail"] == ("Other weather incident \u00b7 All lanes closed \u00b7 "
+                                         "Carol Ln to US 74 ALT \u00b7 until Jan 8, 2027")
+    assert b["properties"]["title"] == "Road closure" and "detail" not in b["properties"]
+
+
+def test_duke_outages_only_counties_with_customers_out(served, monkeypatch):
+    monkeypatch.setattr(nc_feeds, "POWER_MAX_AGE_MS", float("inf"))
     fc = nc_feeds.duke_outages()
     assert fc["totals"] == {"customers_out": 3200, "customers_served": 10000, "counties_out": 1}
     (f,) = fc["features"]

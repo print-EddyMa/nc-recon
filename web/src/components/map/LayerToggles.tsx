@@ -63,7 +63,10 @@ export default function LayerToggles({ rows }: { rows: LayerRow[] }) {
           </summary>
           <ul className="mt-1.5 space-y-1.5 text-xs">
             {off.map((r) => (
-              <Row key={r.id} r={r} />
+              <li key={r.id} className="flex items-baseline justify-between gap-3">
+                <span className="text-ink-dim">{r.label}</span>
+                <span className="text-right text-2xs text-ink-faint">{r.reason ?? r.meta}</span>
+              </li>
             ))}
           </ul>
         </details>

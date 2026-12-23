@@ -186,7 +186,6 @@ function CheckLine({ r }: { r: CheckRow }) {
         <div className="text-sm font-semibold text-ink">{r.title}</div>
         <p className="mt-0.5 text-sm leading-relaxed text-ink-dim">{r.finding}</p>
         {r.note && <p className="mt-0.5 text-xs leading-snug text-ink-faint">{r.note}</p>}
-        {r.source && <p className="mt-1 text-xs leading-snug text-ink-faint">Limit from: {r.source}</p>}
       </div>
       {r.status !== "skip" &&
         (r.load !== null && r.load !== undefined ? (
@@ -209,10 +208,7 @@ function LandingZones({ lz }: { lz: NonNullable<ChecksReport["landing_zones"]> }
   if (!lz.candidates.length) return null;
   return (
     <Disclosure title="Landing-zone margins" meta={`${lz.candidates.length} candidates`}>
-      <p className="mb-2 text-xs leading-snug text-ink-faint">
-        Clear diameter against each aircraft a candidate is listed for, and slope against the slope limit. Limits
-        from: {lz.source}.{lz.params_recorded ? "" : " The response file did not record its limits; defaults shown."}
-      </p>
+      <p className="mb-2 text-xs leading-snug text-ink-faint">Room to spare on clear diameter and slope for each aircraft.</p>
       <ul className="divide-y divide-line">
         {lz.candidates.map((c, i) => (
           <li key={`${c.usng}-${i}`} className="flex items-center gap-2 py-1.5 text-sm">
@@ -302,35 +298,47 @@ export function ChecksPanel({ area }: { area: string }) {
     );
 
   const r = state.report;
-  const v = VERDICT[r.verdict] ?? VERDICT.passed_with_warnings;
+  const done = r.checks.filter((c) => c.status !== "skip");
+  const open = done.filter((c) => c.status !== "pass").sort((a, b) => Number(b.status === "fail") - Number(a.status === "fail"));
+  const passed = done.filter((c) => c.status === "pass");
+  const gaps = r.checks.filter((c) => c.status === "skip" && !c.not_applicable);
   return (
     <section className="pb-4" aria-label="Self-checks">
-      <div className="flex flex-wrap items-center gap-2 pt-3">
-        <Tag tone={v.tone}>{v.word}</Tag>
-        <span className="text-sm text-ink-dim">{r.summary.replace(/^[^:]*:\s*/, "")}</span>
-      </div>
-      {r.limiting && (
-        <p className="mt-1 text-xs text-ink-faint">
-          Least margin: {r.limiting.title.toLowerCase()} ({fmtMargin(r.limiting.load)}).
-        </p>
-      )}
-      <ul className="mt-2">
-        {r.checks.map((c) => (
+      <h2 className="pt-3 text-sm font-semibold text-ink">
+        {open.length ? `${open.length} of ${done.length} checks need a look` : `All ${done.length} checks passed`}
+      </h2>
+      <ul className="mt-1">
+        {open.map((c) => (
           <CheckLine key={c.id} r={c} />
         ))}
       </ul>
+      {passed.length > 0 && (
+        <Disclosure title="Passed" meta={passed.length}>
+          <ul>
+            {passed.map((c) => (
+              <CheckLine key={c.id} r={c} />
+            ))}
+          </ul>
+        </Disclosure>
+      )}
+      {gaps.length > 0 && (
+        <Disclosure title="Could not be checked" meta={gaps.length}>
+          <ul>
+            {gaps.map((c) => (
+              <CheckLine key={c.id} r={c} />
+            ))}
+          </ul>
+        </Disclosure>
+      )}
       {r.landing_zones && <LandingZones lz={r.landing_zones} />}
-      <p className="mt-3 text-xs leading-snug text-ink-faint">
-        {r.note} Role: {r.role}. Run {r.run_id ?? "not recorded"}.
-      </p>
     </section>
   );
 }
 
-/** The verdict as a small chip for an area header; opens the checks on click.
+/** The verdict as one line in the overview; opens the checks on click.
  * Shows nothing while loading or if the checks cannot be read (the Checks tab
  * says why). */
-export function VerdictChip({ area, onOpen }: { area: string; onOpen: () => void }) {
+export function VerdictLine({ area, onOpen }: { area: string; onOpen: () => void }) {
   const [v, setV] = useState<Verdict | null>(null);
   useEffect(() => {
     let alive = true;
@@ -351,11 +359,11 @@ export function VerdictChip({ area, onOpen }: { area: string; onOpen: () => void
     <button
       type="button"
       onClick={onOpen}
-      title="This assessment checked itself: open the checks"
-      className={`inline-flex items-center gap-1 rounded border border-line px-1.5 py-px text-2xs font-medium hover:border-line-strong ${tone}`}
+      className="flex w-full items-center gap-2 border-b border-line py-2 text-left text-[13px] font-medium text-ink hover:bg-surface-2"
     >
-      <span aria-hidden className="inline-block h-1.5 w-1.5 rounded-full bg-current" />
-      Checks: {d.word.toLowerCase()}
+      Quality checks
+      <span className={`ml-auto text-xs font-normal ${tone}`}>{d.word}</span>
+      <Icon name="chevron" className="h-3 w-3 text-ink-faint" />
     </button>
   );
 }

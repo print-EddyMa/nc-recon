@@ -231,3 +231,10 @@ def test_server_routes(monkeypatch):
     r = c.get("/feed/camera/4020.jpg")
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
     assert c.get("/feed/camera/abc.jpg").status_code == 400
+
+
+def test_alert_detail_lists_the_nc_counties_only():
+    where = lf._where_until({"areaDesc": "Rabun; Haywood; Oconee", "geocode": {"UGC": ["GAZ010", "NCZ053", "SCZ001"]}})
+    assert where == "Haywood"
+    w = lf._where_until({"areaDesc": "Henderson, NC; Polk, NC", "ends": "2030-12-26T11:40:00-05:00"})
+    assert w == "Henderson, Polk \u00b7 until Dec 26, 11:40 AM"
