@@ -94,8 +94,24 @@ _AREA_RE = re.compile(r"[a-z0-9_]{1,40}")
 _EVENT_RE = re.compile(r"[A-Za-z0-9._-]{1,80}")
 _NAME_STRIP_RE = re.compile(r"[^\w \-.,]", re.UNICODE)
 
+def _load_shared() -> None:
+    """Import what the routes share, once, before the first request.
+
+    Routes import these inside functions. When several first requests land
+    together their threads can import the same package halfway through, and it
+    then stays broken ("partially initialized module 'shapely'") until a restart."""
+    import importlib
+
+    for m in ("shapely.geometry", "shapely.ops", "shapely.strtree", "shapely.affinity", "shapely.prepared",
+              "pyproj", "rasterio.enums", "rasterio.features", "rasterio.io", "rasterio.transform",
+              "rasterio.vrt", "rasterio.warp", "rasterio.windows", "PIL.Image",
+              "terratriage.ops.disseminate.aggregate"):
+        importlib.import_module(m)
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    _load_shared()
     _recover_after_restart()
     # recent-event suggestions take ~30 s cold; fetch them now (never offline or under test)
     if not os.environ.get("NCR_OFFLINE") and not os.environ.get("PYTEST_CURRENT_TEST"):
