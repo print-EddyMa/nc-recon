@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NC Recon: disaster damage assessment for North Carolina counties</title>
+<meta name="description" content="Disaster damage assessment for North Carolina counties, from satellite imagery and inspectors' phone photos to a FEMA-ready packet. Free and open source.">
+<link rel="canonical" href="https://ncrecon.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NC Recon">
+<meta property="og:url" content="https://ncrecon.com/">
+<meta property="og:title" content="NC Recon: disaster damage assessment for North Carolina counties">
+<meta property="og:description" content="Satellite imagery and inspectors' phone photos turned into building-level FEMA damage levels and a FEMA-ready packet. Free and open source.">
+<meta property="og:image" content="https://ncrecon.com/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+{"@type":"Organization","@id":"https://ncrecon.com/#org","name":"NC Recon","url":"https://ncrecon.com/","logo":"https://ncrecon.com/logo.svg","sameAs":["https://github.com/print-EddyMa/nc-recon"]},
+{"@type":"WebSite","@id":"https://ncrecon.com/#site","name":"NC Recon","url":"https://ncrecon.com/","publisher":{"@id":"https://ncrecon.com/#org"}},
+{"@type":"SoftwareApplication","name":"NC Recon","url":"https://ncrecon.com/app/","applicationCategory":"GovernmentApplication","operatingSystem":"Web browser","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://www.apache.org/licenses/LICENSE-2.0","description":"Disaster damage assessment for North Carolina counties: satellite imagery and inspectors' phone photos turned into building-level FEMA damage levels and a FEMA-ready packet.","publisher":{"@id":"https://ncrecon.com/#org"}}
+]}
+</script>
+<meta name="theme-color" content="#04070A">
+<link rel="preload" href="/assets/web/fonts/source-serif-4-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/web/home/poster.webp" as="image" media="(min-aspect-ratio: 4/5)" fetchpriority="high">
+<link rel="preload" href="/assets/web/home/poster_tall.webp" as="image" media="(max-aspect-ratio: 4/5)" fetchpriority="high">
+<link rel="stylesheet" href="./style.css">
+<script>
+/* Links to the app from before it moved to /app/ (e.g. #/ops/swannanoa, owner record links) go straight there. */
+if (/^#\/(ops|field|county|verify|conditions|help|record|check|index|sources)\b/.test(location.hash)) location.replace("/app/" + location.hash);
+/* The opening plays once a visit; if it cannot start, the page shows itself. */
+(function (d) {
+  try {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches || location.hash || (navigator.connection || {}).saveData) return;
+    if (sessionStorage.getItem("ncr:intro") && !/intro=1/.test(location.search)) return;
+    sessionStorage.setItem("ncr:intro", "1");
+    d.intro = "on";
+    window.ncrLate = setTimeout(function () { delete d.intro }, 4000);
+  } catch (e) {}
+})(document.documentElement.dataset);
+</script>
+</head>
+<body>
+<header class="hero" data-stop="orbit">
+  <picture class="poster" aria-hidden="true">
+    <source media="(max-aspect-ratio: 4/5)" srcset="/assets/web/home/poster_tall.webp">
+    <img src="/assets/web/home/poster.webp" alt="" fetchpriority="high">
+  </picture>
+  <canvas id="stage" aria-hidden="true"></canvas>
+  <div id="pins"></div>
+
+  <nav class="top" aria-label="Main">
+    <a class="brand" href="/" aria-label="NC Recon home"><svg viewBox="0 0 100 100" aria-hidden="true"><g fill="currentColor"><rect x="7" y="7" width="24" height="24"/><rect x="36" y="7" width="24" height="24"/><rect x="65" y="7" width="24" height="24"/><rect x="7" y="36" width="24" height="24"/><rect x="36" y="36" width="24" height="24"/><rect x="65" y="36" width="24" height="24"/><rect x="7" y="65" width="24" height="24"/><rect x="36" y="65" width="24" height="24"/></g><rect x="69.2" y="68.4" width="24" height="24" fill="#FF5A1F" transform="rotate(19 81.2 80.4)"/></svg><span>NC Recon</span></a>
+    <div>
+      <a class="quiet" href="/app/#/check">Check your street</a>
+      <a class="quiet" href="https://www.youtube.com/watch?v=NxaThnvTAm4">Film</a>
+      <a class="quiet" href="https://github.com/print-EddyMa/nc-recon">Code</a>
+      <a class="btn small" href="/app/">Open the app</a>
+    </div>
+  </nav>
+
+  <div class="title">
+    <h1>NC Recon</h1>
+    <p class="sub">Damage assessment for North Carolina counties, from orbit to a single roof.</p>
+    <div class="cta">
+      <a class="btn" href="/app/">Open the app</a>
+      <a class="btn line" href="https://www.youtube.com/watch?v=NxaThnvTAm4">Watch the film</a>
+    </div>
+  </div>
+  <p id="say" class="say" aria-live="polite"></p>
+
+  <div class="depth" role="group" aria-label="Go from orbit down to the street">
+    <button type="button" data-stop="orbit" aria-pressed="true">Orbit</button>
+    <button type="button" data-stop="storm" aria-pressed="false">Storm</button>
+    <button type="button" data-stop="state" aria-pressed="false">State</button>
+    <button type="button" data-stop="street" aria-pressed="false">Street</button>
+  </div>
+  <button type="button" id="skip" hidden>Skip intro</button>
+</header>
+
+<main>
+  <section class="live" id="live" aria-labelledby="live-h" hidden></section>
+
+  <section class="worlds" aria-label="Before, during and after a storm">
+    <article class="world before">
+      <div class="tex"></div>
+      <h2>Before</h2>
+      <p>Every building on record: use, value and flood zone.</p>
+      <video src="/assets/web/clips/before.mp4" poster="/assets/web/clips/before.jpg" muted loop playsinline preload="none" aria-label="The county building baseline in the app"></video>
+    </article>
+    <article class="world during">
+      <div class="tex"></div>
+      <h2>During</h2>
+      <p>Every building rated on FEMA's damage levels, then confirmed by phone.</p>
+      <video src="/assets/web/clips/during.mp4" poster="/assets/web/clips/during.jpg" muted loop playsinline preload="none" aria-label="Before and after imagery in the app"></video>
+    </article>
+    <article class="world after">
+      <div class="tex"></div>
+      <h2>After</h2>
+      <p>FEMA's damage packet, debris and reimbursement in one place.</p>
+      <video src="/assets/web/clips/after.mp4" poster="/assets/web/clips/after.jpg" muted loop playsinline preload="none" aria-label="The FEMA damage packet menu in the app"></video>
+    </article>
+  </section>
+
+  <section class="reads" aria-labelledby="reads-h">
+    <h2 id="reads-h">Two photos in.<br>One damage level out.</h2>
+    <div class="leaf">
+      <div id="veins" role="img" aria-label="Drawing: photos of a building before and after a storm flow through a network, like the veins of a leaf, into five FEMA damage levels"></div>
+      <ol>
+        <li><span>No damage</span><b>0%</b></li>
+        <li><span>Affected</span><b>0%</b></li>
+        <li><span>Minor</span><b>3%</b></li>
+        <li><span>Major</span><b>22%</b></li>
+        <li class="top1"><span>Destroyed</span><b>76%</b></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="count" aria-labelledby="count-h">
+    <canvas id="records" aria-hidden="true"></canvas>
+    <div>
+      <h2 id="count-h">16,933,535</h2>
+      <p>official FEMA and CAL FIRE damage records behind the county histories. Each point is a thousand of them.</p>
+    </div>
+  </section>
+
+  <section class="through" aria-labelledby="flow-h">
+    <h2 id="flow-h">Public data in. FEMA's packet out.</h2>
+    <div id="flow"><p>FEMA, NOAA, USGS, NASA and USACE data in; the FEMA packet, a situation brief and GIS files out.</p></div>
+  </section>
+</main>
+
+<footer>
+  <div class="end">
+    <video src="/assets/web/home/mark.mp4" poster="/assets/web/home/mark.webp" muted loop playsinline preload="none" aria-hidden="true"></video>
+    <div>
+      <h2>Free and open source.</h2>
+      <div class="cta">
+        <a class="btn" href="/app/">Open the app</a>
+        <a class="btn line" href="https://www.youtube.com/watch?v=NxaThnvTAm4">Watch the film</a>
+      </div>
+    </div>
+  </div>
+  <div class="wrap foot">
+    <nav aria-label="Footer">
+      <a href="/app/">App</a>
+      <a href="/app/#/check">Check your street</a>
+      <a href="/video/">County demo</a>
+      <a href="https://www.youtube.com/watch?v=NxaThnvTAm4">Film</a>
+      <a href="https://github.com/print-EddyMa/nc-recon">Code</a>
+      <a href="mailto:ma.eddy.work@gmail.com">ma.eddy.work@gmail.com</a>
+    </nav>
+    <p>Decision support, not an official FEMA or state emergency management damage assessment. Apache-2.0.</p>
+    <p>Pictures: NASA, NOAA, USGS, NC OneMap, Audubon and Michaux. Headlines link to each publisher; storm reports are from the National Weather Service. <a href="/assets/web/home/CREDITS.txt">All credits</a></p>
+  </div>
+</footer>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

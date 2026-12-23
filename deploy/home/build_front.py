@@ -61,10 +61,12 @@ def build_app(dist: str, everything: bool = False) -> None:
 
 
 def add_home(dist: str) -> None:
-    """The short home page (site/home.html) at /, with its photo, fonts and mark."""
+    """The home page (web/home/) at /, with its pictures, fonts and mark."""
     web = os.path.join(dist, "assets", "web")
     os.makedirs(os.path.join(web, "fonts"), exist_ok=True)
-    shutil.copy(os.path.join(SITE, "home.html"), os.path.join(dist, "index.html"))
+    vite = os.path.join(WEB, "node_modules", ".bin", "vite")
+    subprocess.run([vite, "build", "--config", "vite.home.config.ts", "--outDir", dist],
+                   cwd=WEB, check=True, stdout=subprocess.DEVNULL)
     shutil.copy(os.path.join(SITE, "logo.svg"), dist)
     # search engines: crawl rules (the API paths stay out) and the page list
     for f in ("robots.txt", "sitemap.xml"):
@@ -74,10 +76,11 @@ def add_home(dist: str) -> None:
     if os.path.isdir(vid):
         shutil.copytree(vid, os.path.join(dist, "video"), dirs_exist_ok=True)
     # the looping app clips on the home page's Before / During / After cards
-    clips = os.path.join(SITE, "assets", "web", "clips")
-    if os.path.isdir(clips):
-        shutil.copytree(clips, os.path.join(web, "clips"), dirs_exist_ok=True)
-    for f in ("hero.webp", "hero-960.webp", "fonts/archivo-latin-standard-normal.woff2",
+    # and the pictures of its drawings (site/assets/home_art.py)
+    for d in ("clips", "home"):
+        shutil.copytree(os.path.join(SITE, "assets", "web", d), os.path.join(web, d), dirs_exist_ok=True)
+    for f in ("dem.json", "post.webp", "chip_pre.jpg", "chip_post.jpg",
+              "fonts/source-serif-4-latin-opsz-normal.woff2", "fonts/OFL-SourceSerif4.txt", "fonts/archivo-latin-standard-normal.woff2",
               "fonts/ibm-plex-mono-latin-500-normal.woff2", "fonts/OFL-Archivo.txt", "fonts/OFL-IBM-Plex-Mono.txt"):
         shutil.copy(os.path.join(SITE, "assets", "web", f), os.path.join(web, f))
     og = os.path.join(WEB, "public", "og-image.png")

@@ -220,3 +220,10 @@ across 8 Helene areas (sum of expected counts); 893 buildings, 88 s
 (Swannanoa Review and People tabs); Buncombe 11 disasters, 1,194 claims,
 $104.1M (County History, OpenFEMA). The FEMA line quotes the July 2025 PDA
 Guide.
+
+---
+
+# Home page pictures (2026-12-23)
+
+`site/assets/home_art.py` crops and colours them; the full list with links is
+`site/assets/web/home/CREDITS.txt`, published with the page.

@@ -26,7 +26,7 @@ export default {
       return Response.redirect(new URL("/", url).toString(), 301);
     }
     const res = await env.ASSETS.fetch(request);
-    if (!url.pathname.startsWith("/app/assets/")) return res;
+    if (!/^\/(app\/assets|assets\/home)\//.test(url.pathname)) return res;
     // built files carry a hash in their name, so a browser may keep them for
     // good; a miss (seconds after publishing) must never be remembered. A rule
     // in _headers cannot tell the two apart.

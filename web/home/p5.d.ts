@@ -1,0 +1,5 @@
+declare module 'p5/core'
+declare module 'p5/shape'
+declare module 'p5/color'
+declare module 'p5/image'
+declare module 'p5/math'

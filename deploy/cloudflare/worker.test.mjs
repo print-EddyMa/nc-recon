@@ -41,5 +41,7 @@ r = await go("/app/", {}, "https://www.ncrecon.com"); assert.equal(r.status, 301
 r = await go("/about"); assert.equal(r.headers.get("location"), "https://ncrecon.com/");
 assert.equal(await (await go("/app/")).text(), "page");
 assert.match((await go("/app/assets/a-1.js")).headers.get("cache-control"), /immutable/);
+assert.match((await go("/assets/home/a-1.js")).headers.get("cache-control"), /immutable/);
+assert.equal((await go("/assets/home/nope.js")).headers.get("cache-control"), "no-store");
 assert.equal((await go("/app/assets/nope.js")).headers.get("cache-control"), "no-store");
 console.log("worker ok");
