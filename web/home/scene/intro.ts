@@ -24,7 +24,9 @@ export class Intro {
         vec2 q = p / z; vec2 uv = .5 + q * vec2(300./1600., 300./1000.);
         uv = abs(uv); uv = 1. - abs(1. - uv);
         float v = smoothstep(3.3, 1.35, length(q * vec2(.86, 1.)));
-        return texture2D(s, uv).rgb * (.10 + .90 * v);
+        // a tall screen sees past the picture: end it in the dark, not in its mirror image
+        float e = res.y > res.x ? 1. - smoothstep(1.02, 1.64, length(q * vec2(.62, 1.))) : 1.;
+        return texture2D(s, uv).rgb * (.10 + .90 * v) * e;
       }
       void main(){
         vec2 p = (gl_FragCoord.xy - res * .5) / r; float d = length(p), g = atan(p.y, p.x);

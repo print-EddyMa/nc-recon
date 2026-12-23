@@ -32,11 +32,11 @@ if (/^#\/(ops|field|county|verify|conditions|help|record|check|index|sources)\b/
 /* The opening plays once a visit; if it cannot start, the page shows itself. */
 (function (d) {
   try {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches || location.hash || (navigator.connection || {}).saveData) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches || location.hash || (navigator.connection || {}).saveData || /2g|3g/.test((navigator.connection || {}).effectiveType)) return;
     if (sessionStorage.getItem("ncr:intro") && !/intro=1/.test(location.search)) return;
     sessionStorage.setItem("ncr:intro", "1");
     d.intro = "on";
-    window.ncrLate = setTimeout(function () { delete d.intro }, 4000);
+    window.ncrLate = setTimeout(function () { delete d.intro }, 2500);
   } catch (e) {}
 })(document.documentElement.dataset);
 </script>
@@ -121,7 +121,7 @@ if (/^#\/(ops|field|county|verify|conditions|help|record|check|index|sources)\b/
     <canvas id="records" aria-hidden="true"></canvas>
     <div>
       <h2 id="count-h">16,933,535</h2>
-      <p>official FEMA and CAL FIRE damage records behind the county histories. Each point is a thousand of them.</p>
+      <p>official building damage records in NC Recon's corpus. Each point is a thousand of them.</p>
     </div>
   </section>
 

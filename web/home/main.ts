@@ -40,10 +40,12 @@ let settled = false
 function settle() {
   if (settled) return
   settled = true
+  // a title that is already on screen never blinks: only the opening brings it in
+  const hidden = root.dataset.intro === 'on'
   clearTimeout((window as { ncrLate?: number }).ncrLate)
   delete root.dataset.intro
   $('#skip')?.remove()
-  if (calm) return
+  if (calm || !hidden) return
   const o = { duration: 1.3, ease: [0.2, 0.7, 0.2, 1] as const }
   animate('.hero h1', { opacity: [0, 1], y: [26, 0], filter: ['blur(10px)', 'blur(0px)'] }, o)
   animate('.hero .sub, .hero .cta', { opacity: [0, 1], y: [14, 0] }, { ...o, delay: 0.35 })
@@ -70,7 +72,7 @@ async function hero() {
     const { Stage } = await import('./scene/stage')
     stage = new Stage(canvas)
     await stage.load(intro)
-    // a slow line never keeps the page waiting: past four seconds there is no opening
+    // a slow line never keeps the page waiting: past 2.5 seconds there is no opening
     const play = intro && root.dataset.intro === 'on'
     clearTimeout((window as { ncrLate?: number }).ncrLate)
     stage.onfail = () => dive(stops[2])

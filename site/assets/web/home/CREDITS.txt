@@ -36,7 +36,7 @@ Network
   The leaf is a drawing, not the model's wiring.
 
 Records
-  16,933,535 FEMA and CAL FIRE damage records (OpenFEMA flood claims and housing records, CAL FIRE DINS).
+  16,933,535 FEMA and CAL FIRE damage records (OpenFEMA flood claims, housing-assistance inspections, geocoded damage assessments; CAL FIRE DINS).
 
 Software and type
   three.js, GSAP, p5.js, Motion; Marquee and Animated Beam after Magic UI (MIT).

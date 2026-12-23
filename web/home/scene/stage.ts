@@ -170,7 +170,7 @@ export class Stage {
       tl.to(this.view, { lat: v.lat, lon: v.lon, pitch: 0, shift: 0, duration: 1.7, ease: 'power2.inOut' })
       tl.to(this.view, { alt: v.alt, duration: 1.2 + far * 0.5, ease: 'power2.inOut' }, 0.25)
       tl.addPause('+=0', () => {
-        got.then(() => tl.play()).catch(() => { this.stop = 'state'; this.onfail() })
+        got.then(() => tl.play()).catch(() => { this.onfail() })
       })
       tl.to(val.fade, { value: 1, duration: 0.7 })
       tl.to(val, { low: 1, duration: 2.6, ease: 'power2.inOut' }, '-=0.2')
