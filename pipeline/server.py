@@ -100,8 +100,9 @@ async def _lifespan(_app: FastAPI):
     # recent-event suggestions take ~30 s cold; fetch them now (never offline or under test)
     if not os.environ.get("NCR_OFFLINE") and not os.environ.get("PYTEST_CURRENT_TEST"):
         __import__("terratriage.ops.suggestions_api", fromlist=["warm"]).warm()
-        # the building index and county totals take ~25 s to read: do it now,
-        # not while the first inspector waits for a report to save
+    # the building index and county totals take ~25 s to read (local files): do it
+    # now, not while the first inspector waits for a report to save
+    if not os.environ.get("PYTEST_CURRENT_TEST"):
         __import__("terratriage.ops.field", fromlist=["warm"]).warm()
     yield
 

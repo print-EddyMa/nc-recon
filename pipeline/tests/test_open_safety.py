@@ -27,7 +27,7 @@ def test_public_report_waits_and_its_photo_and_notes_stay_private(opened, client
     assert r.status_code == 200 and r.json()["status"] == "unconfirmed"
     assert field.calls("town") == {}                         # the map and the counts do not move
     seen = client.get("/ops/field/reports").json()[0]
-    assert "notes" not in seen and "reporter" not in seen and seen["lon"] == round(X0, 3)
+    assert not {"notes", "reporter", "ncr_id", "fd_id", "link_m"} & set(seen) and seen["lon"] == round(X0, 3)
     assert client.get(f"/ops/field/photo/{rid}.jpg").status_code == 401
     assert client.post(f"/ops/field/reports/{rid}/review", json={"level": "destroyed"}).status_code == 401
     assert client.get("/ops/field/referrals.csv").status_code == 401      # lists single homes

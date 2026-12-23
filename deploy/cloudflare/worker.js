@@ -25,7 +25,15 @@ export default {
     if (url.pathname === "/about" || url.pathname.startsWith("/about/")) {
       return Response.redirect(new URL("/", url).toString(), 301);
     }
-    return env.ASSETS.fetch(request);
+    const res = await env.ASSETS.fetch(request);
+    if (!url.pathname.startsWith("/app/assets/")) return res;
+    // built files carry a hash in their name, so a browser may keep them for
+    // good; a miss (seconds after publishing) must never be remembered. A rule
+    // in _headers cannot tell the two apart.
+    const out = new Response(res.body, res);
+    if (res.ok || res.status === 304) out.headers.set("cache-control", "public, max-age=31536000, immutable");
+    else out.headers.set("cache-control", "no-store");
+    return out;
   },
 };
 

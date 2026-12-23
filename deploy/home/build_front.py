@@ -106,8 +106,6 @@ def write_headers(dist: str) -> None:
                 "form-action 'self'; object-src 'none'; upgrade-insecure-requests")
         for path in paths:
             lines += [path, f"  Content-Security-Policy: {page}"]
-    # built files carry a hash in their name, so a browser may keep them for good
-    lines += ["/app/assets/*", "  Cache-Control: public, max-age=31536000, immutable"]
     with open(os.path.join(dist, "_headers"), "w") as fh:
         fh.write("\n".join(lines) + "\n")
 

@@ -2435,6 +2435,10 @@ function OpsMap({
     zoom: 6.6,
     pitch: 0,
   });
+  const drawnRef = useRef(false);
+  useEffect(() => {
+    drawnRef.current = drawn;
+  }, [drawn]);
   const { effective } = useTheme();
   const overlayRef = useRef<MapboxOverlay | null>(null);
   useAlphaEarthMapLayer(mapRef, ready, styleEpoch, view3d ? null : (alphaearth ?? null));
@@ -2445,7 +2449,8 @@ function OpsMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || !focus) return;
-    map.easeTo({ center: focus.ll, zoom: Math.max(map.getZoom(), 16), duration: 450 });
+    // before the first picture, jump: a pan in flight is cancelled when the layout settles
+    map.easeTo({ center: focus.ll, zoom: Math.max(map.getZoom(), 16), duration: drawnRef.current ? 450 : 0 });
   }, [focus, ready, mapRef]);
 
   useEffect(() => {
@@ -2652,7 +2657,7 @@ function OpsMap({
     const ring = previewRing(preview);
     const b = map.getBounds();
     const inside = ring.every(([x, y]) => b.contains([x, y]));
-    if (!inside || map.getZoom() < 11) map.fitBounds([ring[0], ring[2]], { padding: 120, duration: 300, maxZoom: 15 });
+    if (!inside || map.getZoom() < 11) map.fitBounds([ring[0], ring[2]], { padding: 120, duration: drawnRef.current ? 300 : 0, maxZoom: 15 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewKey, ready, mapRef]);
 

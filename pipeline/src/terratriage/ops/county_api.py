@@ -242,8 +242,10 @@ async def field_public(request: Request, photo: UploadFile = File(...), id: str 
 def _redact(r: dict[str, Any]) -> dict[str, Any]:
     """What an anonymous visitor sees of a report. Anyone can upload anything on
     an open server, and notes and photos can show people and homes, so those
-    stay with key holders; the place is rounded to about 100 m."""
-    out = {k: v for k, v in r.items() if k not in ("notes", "reporter", "reviewed_by", "ai", "accuracy_m")}
+    stay with key holders; the place is rounded to about 100 m, and the
+    building it is linked to is left out (its id would give the place away)."""
+    hide = ("notes", "reporter", "reviewed_by", "ai", "accuracy_m", "ncr_id", "fd_id", "link_m", "remote_level", "photo_px")
+    out = {k: v for k, v in r.items() if k not in hide}
     out.update(lon=round(r["lon"], 3), lat=round(r["lat"], 3), private=True)
     return out
 
