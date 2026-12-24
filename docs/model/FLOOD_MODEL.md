@@ -64,7 +64,7 @@ test yet. The Barnardsville column is there for information.
 | Damaged buildings that reach a person | Swannanoa (238 damaged) | Barnardsville (108 damaged) |
 | --- | --- | --- |
 | Before | 66, from 298 reviewed | 51, from 432 reviewed |
-| With the second look | 177, from 497 reviewed | 71, from 499 reviewed |
+| With the second look | 177, from 497 reviewed | 71, from 496 reviewed |
 
 A fair test of the second look needs an area nobody has looked at. Barnardsville
 is used up.
