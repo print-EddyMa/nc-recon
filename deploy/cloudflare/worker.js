@@ -37,6 +37,7 @@ export default {
       to.search = url.search;
       return Response.redirect(to.toString(), 301);
     }
+    if (url.pathname.endsWith(".mp4")) return part(request, res, (env.NCR_FILMS || {})[url.pathname]);
     if (!/^\/(app\/assets|assets\/home)\//.test(url.pathname)) return res;
     // built files carry a hash in their name, so a browser may keep them for
     // good; a miss (seconds after publishing) must never be remembered. A rule
@@ -47,6 +48,48 @@ export default {
     return out;
   },
 };
+
+// iPhones ask for a film in pieces and will not play one from a server that
+// always sends the whole file, which is what the asset server does.
+function part(request, res, known) {
+  const size = Number(known || res.headers.get("content-length"));   // the build writes the sizes down
+  if (res.status !== 200 || !size) return res;
+  const headers = new Headers(res.headers);
+  headers.set("accept-ranges", "bytes");
+  const m = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("range") || "");
+  const same = request.headers.get("if-range");   // "the rest, if it is still the same file"
+  if (request.method !== "GET" || !res.body || !m || (!m[1] && !m[2]) || (same && same !== res.headers.get("etag"))) {
+    return new Response(res.body, { status: 200, headers });
+  }
+  const from = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+  const to = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  if (from >= size || from > to) {
+    res.body.cancel();
+    return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+  }
+  headers.set("content-range", `bytes ${from}-${to}/${size}`);
+  headers.set("content-length", String(to - from + 1));
+  const reader = res.body.getReader();
+  let at = 0;
+  const body = new ReadableStream({
+    async pull(out) {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return out.close();
+        const a = Math.max(0, from - at), b = Math.min(value.length, to + 1 - at);
+        at += value.length;
+        if (b > a) out.enqueue(value.subarray(a, b));
+        if (at > to) {
+          out.close();
+          return reader.cancel();
+        }
+        if (b > a) return;
+      }
+    },
+    cancel: (why) => reader.cancel(why),
+  });
+  return new Response(body, { status: 206, headers });
+}
 
 const METHODS = new Set(["GET", "HEAD", "POST", "DELETE", "OPTIONS"]);
 const MAX_BODY = 17 * 1024 * 1024;   // one photo; the server checks again

@@ -53,4 +53,17 @@ assert.match((await go("/app/assets/a-1.js")).headers.get("cache-control"), /imm
 assert.match((await go("/assets/home/a-1.js")).headers.get("cache-control"), /immutable/);
 assert.equal((await go("/assets/home/nope.js")).headers.get("cache-control"), "no-store");
 assert.equal((await go("/app/assets/nope.js")).headers.get("cache-control"), "no-store");
+// a film in pieces, over chunks of 7 bytes
+env.NCR_FILMS = { "/film/a.mp4": 50 };
+const film = Uint8Array.from({ length: 50 }, (_, i) => i);
+env.ASSETS = { fetch: async () => new Response(new ReadableStream({ start(c) { for (let i = 0; i < 50; i += 7) c.enqueue(film.slice(i, i + 7)); c.close(); } }), { headers: { "content-type": "video/mp4", etag: '"a"' } }) };
+for (const [range, status, a, b] of [["bytes=0-1", 206, 0, 1], ["bytes=5-20", 206, 5, 20], ["bytes=14-20", 206, 14, 20], ["bytes=40-", 206, 40, 49], ["bytes=-3", 206, 47, 49], ["bytes=48-999", 206, 48, 49], [null, 200, 0, 49], ["bytes=0-1,4-5", 200, 0, 49]]) {
+  r = await go("/film/a.mp4", range ? { headers: { range } } : {});
+  assert.equal(r.status, status, range); assert.equal(r.headers.get("accept-ranges"), "bytes");
+  assert.deepEqual([...new Uint8Array(await r.arrayBuffer())], [...film.slice(a, b + 1)], range);
+  if (status === 206) { assert.equal(r.headers.get("content-range"), `bytes ${a}-${b}/50`); assert.equal(r.headers.get("content-length"), String(b - a + 1)); }
+}
+r = await go("/film/a.mp4", { headers: { range: "bytes=50-" } }); assert.equal(r.status, 416);
+r = await go("/film/a.mp4", { headers: { range: "bytes=0-1", "if-range": '"old"' } }); assert.equal(r.status, 200);
+r = await go("/film/a.mp4", { headers: { range: "bytes=0-1", "if-range": '"a"' } }); assert.equal(r.status, 206);
 console.log("worker ok");

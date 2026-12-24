@@ -133,6 +133,11 @@ def write_wrangler(out: str, api: str) -> None:
     secret is a Worker secret (wrangler secret put), never written here."""
     import json
 
+    # the asset server does not tell the Worker a file's size, and a film cannot
+    # be sent in pieces without it
+    dist = os.path.join(out, "dist")
+    films = {f"/{d}/{f}": os.path.getsize(os.path.join(dist, d, f)) for d in ("film", "video")
+             if os.path.isdir(os.path.join(dist, d)) for f in sorted(os.listdir(os.path.join(dist, d))) if f.endswith(".mp4")}
     cfg = {
         "name": os.environ.get("NCR_WORKER_NAME", "ncrecon"),
         "main": os.path.join(ROOT, "deploy", "cloudflare", "worker.js"),
@@ -142,7 +147,7 @@ def write_wrangler(out: str, api: str) -> None:
                    for d in os.environ.get("NCR_SITE_DOMAINS", "ncrecon.com,www.ncrecon.com").split(",") if d],
         # every request goes through the Worker: www redirect, API proxy, then assets
         "assets": {"directory": "./dist", "binding": "ASSETS", "run_worker_first": True},
-        "vars": {"NCR_API_ORIGIN": api.rstrip("/")},
+        "vars": {"NCR_API_ORIGIN": api.rstrip("/"), "NCR_FILMS": films},
         "observability": {"enabled": True},
     }
     # Workers VPC: the server is reached through the tunnel with no public address
@@ -150,7 +155,7 @@ def write_wrangler(out: str, api: str) -> None:
     if vpc:
         port = os.environ.get("NCR_LIVE_PORT", "8100")
         cfg["vpc_services"] = [{"binding": "API", "service_id": vpc}]
-        cfg["vars"] = {"NCR_VPC_ORIGIN": f"http://127.0.0.1:{port}"}
+        cfg["vars"] = {"NCR_VPC_ORIGIN": f"http://127.0.0.1:{port}", "NCR_FILMS": films}
     with open(os.path.join(out, "wrangler.jsonc"), "w") as fh:
         json.dump(cfg, fh, indent=2)
 
