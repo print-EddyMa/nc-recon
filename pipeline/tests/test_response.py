@@ -120,6 +120,13 @@ def test_an_outage_never_turns_a_loss_into_zero(town, monkeypatch, tmp_path):
     assert rb._earlier_loss("a", "r2") is None and rb._earlier_loss("b", "r1") is None
 
 
+def test_a_source_that_fails_is_named_without_error_text():
+    from terratriage.ops.response.build import _missing
+
+    n = _missing("The USACE building value service", RuntimeError("404 from https://example.org/x"))
+    assert "USACE" in n and "404" not in n and "http" not in n
+
+
 def test_money_uses_level_ranges_and_fema_debris(town, monkeypatch):
     ar, _ = town
     monkeypatch.setattr(money, "county_population", lambda s, c: 279210)

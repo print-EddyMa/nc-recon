@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import time
 from typing import Any
@@ -19,7 +20,15 @@ from .. import DISCLAIMER
 from ..provenance import utc_now
 from . import OPS_OUT, AreaRun, load_area, pad_bbox
 
+log = logging.getLogger(__name__)
+
 PRODUCTS = ("access", "resources", "landing", "money", "sectors")
+
+
+def _missing(what: str, ex: object, instead: str = "so it is not included") -> str:
+    """One plain sentence for the reader; the technical reason goes to the log."""
+    log.warning("%s: %s", what, ex)
+    return f"{what} did not answer when this plan was made, {instead}."
 
 
 def _hazard_geoms(ar: AreaRun, box) -> tuple[dict[str, Any], list, list[str]]:
@@ -36,7 +45,7 @@ def _hazard_geoms(ar: AreaRun, box) -> tuple[dict[str, Any], list, list[str]]:
             if fp is not None:
                 geoms["wildfire"] = fp.geom
         except Exception as ex:  # noqa: BLE001
-            notes.append(f"fire perimeters unavailable: {str(ex)[:120]}")
+            notes.append(_missing("Fire perimeters (NIFC)", ex))
     storm = getattr(ev, "landslide_storm", None)
     if "landslide" in ev.hazards and storm:
         try:
@@ -45,7 +54,7 @@ def _hazard_geoms(ar: AreaRun, box) -> tuple[dict[str, Any], list, list[str]]:
                 geoms["landslide"] = fp.geom
                 landslide_polys = [f["_geom"] for f in fp.features]
         except Exception as ex:  # noqa: BLE001
-            notes.append(f"landslide inventory unavailable: {str(ex)[:120]}")
+            notes.append(_missing("The NC Geological Survey landslide inventory", ex))
     return geoms, landslide_polys, notes
 
 
@@ -76,7 +85,7 @@ def build(area: str, *, skip: tuple[str, ...] = (), write: bool = True) -> dict[
         errors["resources"] = f"OpenStreetMap unavailable: {str(ex)[:160]}"
     official, off_err = sources.facilities(box)
     for k, v in off_err.items():
-        notes.append(f"{sources.SOURCES[k]['name']} unavailable: {v}")
+        notes.append(_missing(sources.SOURCES[k]["name"], v))
     facilities = _merge(official, facilities)
 
     acc = None
@@ -111,7 +120,7 @@ def build(area: str, *, skip: tuple[str, ...] = (), write: bool = True) -> dict[
     try:
         power = sources.outages(box, ar.event.incident_begin)
     except Exception as ex:  # noqa: BLE001
-        power = {"active": None, "note": f"ODIN unavailable: {str(ex)[:120]}"}
+        power = {"active": None, "note": _missing("The ODIN power outage feed", ex)}
 
     cash = None
     if "money" not in skip:
@@ -121,11 +130,13 @@ def build(area: str, *, skip: tuple[str, ...] = (), write: bool = True) -> dict[
                 vals = money.nsi_values(ar.bbox)
             except Exception as ex:  # noqa: BLE001
                 vals = money.stored_values(ar)
-                notes.append(f"USACE NSI values unavailable: {str(ex)[:120]}"
-                             + ("; the copy stored for the county was used" if vals else ""))
+                notes.append(_missing("The USACE building value service", ex, "so building values come from the "
+                                      "county copy stored here" if vals else "and no county copy is stored here"))
             cash = money.estimate(ar, vals)
             if cash["building_loss_usd"] is None:
                 cash["building_loss_usd"] = _earlier_loss(area, ar.run.get("run_id"))
+                if cash["building_loss_usd"]:
+                    notes.append("The building loss is the figure worked out earlier for this same assessment.")
         except Exception as ex:  # noqa: BLE001
             errors["money"] = str(ex)[:200]
 
