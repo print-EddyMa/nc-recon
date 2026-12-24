@@ -96,6 +96,7 @@ export interface OpsRunProps {
   generated_utc: string;
   disclaimer: string;
   event: { id: string; name: string; declarations: string[]; incident_begin: string };
+  hazards?: string[];
   aoi: {
     id: string;
     /** the name an analyst gave the area, when one was recorded */

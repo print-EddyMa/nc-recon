@@ -190,13 +190,11 @@ function CheckLine({ r }: { r: CheckRow }) {
       {r.status !== "skip" &&
         (r.load !== null && r.load !== undefined ? (
           <LoadBar load={r.load} className="mt-0.5" />
-        ) : v ? (
+        ) : v && r.limit !== null ? (
           <div className="w-28 shrink-0 text-right">
             <div className="tnum font-mono text-sm font-semibold text-ink">{v}</div>
             <div className="text-[10px] text-ink-faint">
-              {r.limit === null
-                ? "no limit set"
-                : `${r.kind === "min" ? "at least" : r.kind === "max" ? "at most" : "should equal"} ${r.limit.toLocaleString()}`}
+              {`${r.kind === "min" ? "at least" : r.kind === "max" ? "at most" : "should equal"} ${r.limit.toLocaleString()}`}
             </div>
           </div>
         ) : null)}

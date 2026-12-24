@@ -167,8 +167,8 @@ const fmtStamp = (iso: string) =>
     minute: "2-digit",
     timeZoneName: "short",
   });
-const hazardsOf = (p: { provenance?: Record<string, unknown> }): string[] =>
-  ((p.provenance?.hazards as { event_hazards?: string[] } | undefined)?.event_hazards ?? []).slice(0, 4);
+const hazardsOf = (p: { hazards?: string[]; provenance?: Record<string, unknown> }): string[] =>
+  (p.hazards ?? (p.provenance?.hazards as { event_hazards?: string[] } | undefined)?.event_hazards ?? []).slice(0, 4);
 
 /** In the review queue: flagged, read from imagery, and not yet labelled. The
  * queue, the legend count and the "needs review only" filter all use this. */
@@ -1367,7 +1367,7 @@ function AreaInspector({
               {p.aoi.county ? ` · ${p.aoi.county} County` : ""}
             </div>
             <div className="mt-0.5 truncate text-xs text-ink-faint">
-              {[...hazardsOf(p).map((h) => HAZARD_LABEL[h] ?? h), `as of ${fmtStamp(p.generated_utc)}`].join(" · ")}
+              {[`as of ${fmtStamp(p.generated_utc)}`, ...hazardsOf(p).map((h) => HAZARD_LABEL[h] ?? h)].join(" · ")}
             </div>
           </div>
           <Popover
@@ -1514,7 +1514,7 @@ function AreaOverview({
     <div className="pt-4">
       <div className="grid grid-cols-2 gap-4">
         <Figure big label="Major or Destroyed" value={`~${n0(sev)}`} />
-        <Figure big label="Structures read" value={n0(p.n_structures)} />
+        <Figure big label="Buildings read" value={n0(p.n_structures - p.not_assessed.total)} />
       </div>
       {hazardsOf(p).some((h) => ["riverine_flood", "flash_flood", "landslide"].includes(h)) && (
         <p className="mt-3 text-[13px] leading-snug text-ink-dim">

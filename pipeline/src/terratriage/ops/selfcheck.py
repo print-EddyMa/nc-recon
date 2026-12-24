@@ -495,7 +495,7 @@ def check_geometry(props, rules) -> Check:
 def check_coreg(props, feats) -> Check:
     t = "After image lines up with the before image"
     src = ("ops/process/coreg.py and config/context_rules.yaml coreg_residual_max_px: a residual over "
-           "1 px switches the change signal (E2) off (enforced in ops/pipeline.py from rules 2026-11-15.1)")
+           "1 px switches the change signal off (enforced in ops/pipeline.py from rules 2026-11-15.1)")
     cr = props.get("coregistration") or {}
     r = cr.get("residual_px")
     if r is None:
@@ -513,13 +513,13 @@ def check_coreg(props, feats) -> Check:
     elif e2_on == 0:
         # the pipeline did the documented thing: E2 is off, the image model carries the calls
         msg = (f"Residual misalignment after the global shift is {float(r):.2f} px{win}, over 1 px, "
-               "so the change signal (E2) was switched off: these calls rest on the image model only.")
+               "so the change signal was switched off: these calls rest on the image model only.")
         note = "A better-matched pair of images would bring the change signal back."
         st = WARN
     else:
         msg = (f"Residual misalignment after the global shift is {float(r):.2f} px{win}, "
                f"{spare(load)} of 1 px: one shift does not line the images up.")
-        note = (f"The change signal (E2) was still used for {_n(e2_on)} buildings, so treat its calls here with care. "
+        note = (f"The change signal was still used for {_n(e2_on)} buildings, so treat its calls here with care. "
                 "Runs since 2026-11-15 switch it off; reassess this area to apply that.")
         st = FAIL
     return Check("coregistration", t, CAT_IMAGERY, st, msg, source=src, note=note, value=float(r), limit=lim,
@@ -604,27 +604,24 @@ def check_independent(props, feats) -> Check:
     if not both:
         return skip("independent_route", t, CAT_ROUTE, "no building had both the image model and the "
                     "change signal available", not_applicable=False, source=src)
-    name = "the NC Recon damage model (M1)" if model == "M1" else "the image model (E1)"
+    name = "NC Recon's own damage model" if model == "M1" else "the image model"
     raw = agree / both
     pe = (a_sev * b_sev + (both - a_sev) * (both - b_sev)) / (both * both)
     kappa = None if pe >= 1 else round((raw - pe) / (1 - pe), 4) + 0.0
     either = a_sev + b_sev - both_sev
     pos = both_sev / either if either else None
     if pos is None:
-        msg = (f"Of {_n(both)} buildings read by both, neither {name} nor the change signal (E2) calls any "
+        msg = (f"Of {_n(both)} buildings read by both, neither {name} nor the change signal calls any "
                f"severe, so they agree on all of them.")
     else:
         msg = (f"Of {_n(both)} buildings read by both, {name} calls {_n(a_sev)} severe and the change signal "
-               f"(E2) {_n(b_sev)}; they agree on {_n(both_sev)}, {round(100 * pos)}% of the buildings either "
-               f"calls severe (kappa {abs(kappa) if abs(kappa) < 0.005 else kappa:.2f}, overall agreement "
-               f"{round(100 * raw)}%).")
+               f"{_n(b_sev)}; they agree on {_n(both_sev)}, {round(100 * pos)}% of the buildings either "
+               f"calls severe.")
     note = ""
     if a_sev:
         note = (f"Where the image model calls severe, the change signal favours a level above no damage "
                 f"for {_n(raised)} of {_n(a_sev)}. ")
-    note += ("The change signal favours Major or Destroyed only at a z-score of 3.5 or more, so it rarely "
-             "calls severe. Both read the same post image, so this is a second route, not a fully "
-             "independent one.")
+    note += "The change signal rarely calls severe, and both read the same after photo."
     return Check("independent_route", t, CAT_ROUTE, WARN, msg, source=src, note=note,
                  value=None if pos is None else round(pos, 4), unit="share of severe calls shared",
                  detail={"image_channel": model, "both_available": both, "image_severe": a_sev,
@@ -700,7 +697,7 @@ def check_weights(props, feats) -> Check:
     else:
         msg = f"The released hash for {fname} is no longer in pipeline/weights/README.md; the record cannot be confirmed."
     return Check("model_weights", t, CAT_MODEL, PASS if ok else FAIL, msg, source=src, detail=detail,
-                 note="This compares the hash the run recorded; it does not re-hash the weights file.")
+                 note="")
 
 
 def check_weights_m1(feats) -> Check:
@@ -765,18 +762,14 @@ def check_calibration(area, role, props, feats, out_dir, labels_dir) -> Check:
     parts, value, unit = [], None, ""
     if lab:
         value, unit = lab["same_level"], "share at the same level as analyst labels"
-        parts.append(f"{_n(lab['n'])} analyst labels: {round(100 * lab['same_level'])}% at the same level"
-                     + (f", Major-or-Destroyed F1 {lab['major_or_destroyed_f1']:.2f}"
-                        if lab["major_or_destroyed_f1"] is not None else ""))
+        parts.append(f"{_n(lab['n'])} analyst labels: {round(100 * lab['same_level'])}% at the same level")
     sar = refs.get("sarcop_reference")
     if sar:
         s = sar["summary"]
-        md = s.get("major_or_destroyed") or {}
-        if value is None and md.get("f1") is not None:
-            value, unit = md["f1"], "Major-or-Destroyed F1 against SAR field categories"
+        if value is None:
+            value, unit = float(s.get("same_level", 0)), "share at the same level as search teams"
         parts.append(f"{_n(int(s.get('n', 0)))} search and rescue field calls: "
-                     f"{round(100 * float(s.get('same_level', 0)))}% at the same level"
-                     + (f", Major-or-Destroyed F1 {float(md['f1']):.2f}" if md.get("f1") is not None else ""))
+                     f"{round(100 * float(s.get('same_level', 0)))}% at the same level")
     fld = refs.get("field_reference")
     if fld:
         s = fld["summary"]
@@ -791,7 +784,7 @@ def check_calibration(area, role, props, feats, out_dir, labels_dir) -> Check:
             "Calibrated: " + ", ".join(f"{k} {v}" for k, v in fitted.items()) + ".")
     if stale:
         note += f" The {' and '.join(stale)} compared an earlier run."
-    note += " This is a TUNE area, so none of this is a held-out result."
+    note += " This area was used while building NC Recon, so this is not an independent test."
     return Check("calibration", t, CAT_VALID, WARN, msg, note=note,
                  source=f"{NO_THRESHOLD} (the M1 decision rule in docs/model/MODEL_CARD.md is for wildfire "
                         "at Altadena only)",

@@ -201,11 +201,13 @@ def area(area: str, request: Request, view: str = "", authorization: str | None 
         fc = {**fc, "features": feats}
     if view == "app":
         from .disseminate import words
+        from .disseminate.ida import _hazards
 
         fc = {**fc, "features": [{**f, "properties": {k: v for k, v in (f.get("properties") or {}).items()
                                                        if k not in NOT_IN_APP}} for f in fc["features"]]}
         P = fc["properties"]
-        fc["properties"] = {**P, "warnings": [t for t in map(words.warning, P.get("warnings") or []) if t]}
+        # runs made before hazards were recorded take them from the event
+        fc["properties"] = {**P, "hazards": _hazards(fc, None), "warnings": [t for t in map(words.warning, P.get("warnings") or []) if t]}
     audit.record("view_area", request, area)
     return JSONResponse(fc, headers={"Cache-Control": "no-cache, private"})
 
