@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import os
 import urllib.request
 from datetime import date
@@ -123,6 +124,24 @@ def nsi_values(bbox) -> dict[int, tuple[float, float]]:
     return out
 
 
+def stored_values(ar: AreaRun) -> dict[int, tuple[float, float]]:
+    """The same records from the county baselines kept on this server (ops/baseline.py),
+    for when the USACE service does not answer."""
+    from .. import baseline
+
+    fips = {str(f["properties"].get("cbfips_2010") or "")[:5] for f in ar.features}
+    out: dict[int, tuple[float, float]] = {}
+    for c in sorted(x for x in fips if len(x) == 5):
+        if not os.path.exists(baseline.path(c)):
+            continue
+        with open(baseline.path(c), encoding="utf-8") as fh:
+            d = json.load(fh)
+        i, s, k = (d["columns"].index(x) for x in ("fd_id", "value_structure_usd", "value_contents_usd"))
+        out |= {int(r[i]): (float(r[s]), float(r[k] or 0.0)) for r in d["buildings"]
+                if r[i] is not None and r[s] is not None}
+    return out
+
+
 def estimate(ar: AreaRun, values: dict[int, tuple[float, float]] | None = None,
              calibration: dict | None = None) -> dict[str, Any]:
     cal = calibration if calibration is not None else ihp_calibration()
@@ -204,7 +223,9 @@ def estimate(ar: AreaRun, values: dict[int, tuple[float, float]] | None = None,
                              "or replacement cost. Source: OpenFEMA IHP valid registrations v2 (corpus)."}
     return {
         "fema_verified_loss_usd": out_ihp,
-        "building_loss_usd": {"low": round(lo, -3), "high": round(hi, -3),
+        # no building valued means unknown, never a loss of zero
+        "building_loss_usd": None if not valued else {
+                              "low": round(lo, -3), "high": round(hi, -3),
                               "buildings_valued": valued, "buildings_without_value": unvalued,
                               "note": "Structure plus contents value from USACE NSI where matched; buildings "
                                       "without a matched value are left out, so the range is low by their share."},

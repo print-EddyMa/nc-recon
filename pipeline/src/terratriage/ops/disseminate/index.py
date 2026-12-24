@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 from typing import Any
 
 from .. import DISCLAIMER, OPS_OUT
@@ -34,7 +35,12 @@ def _load(name: str) -> Any:
 def _img(run: dict[str, Any], role: str) -> str | None:
     for im in ((run.get("provenance") or {}).get("imagery") or []):
         if im.get("role") == role:
-            return (im.get("acquired_utc") or "")[:10] or im.get("date_label") or im.get("dataset_version")
+            day = (im.get("acquired_utc") or "")[:10]
+            label = im.get("date_label") or im.get("dataset_version")
+            m = re.search(r"\b(20\d\d)(\d\d)(\d\d)[a-z]?\b", str(label or ""))    # NOAA flight ids
+            if not day and m:
+                day = "-".join(m.groups())
+            return day or label
     return None
 
 
@@ -93,7 +99,7 @@ def record(area: str) -> dict[str, Any] | None:
     hazards = _hazards(fc, rsp)
     na = run.get("not_assessed") or {}
     return {
-        "schema": SCHEMA, "area": area, "name": aoi.get("name") or area.replace("_", " ").title(),
+        "schema": SCHEMA, "area": area, "name": aoi.get("name") or re.sub(r"_[0-9a-f]{4}$", "", area).replace("_", " ").title(),
         "status": "preliminary", "role": role,
         "event": {"id": ev.get("id"), "name": ev.get("name"), "declarations": ev.get("declarations") or [],
                   "incident_begin": ev.get("incident_begin")},

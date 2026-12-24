@@ -31,10 +31,9 @@ function Area({ r }: { r: IndexRecord }) {
           <h2 id={`h-${r.area}`} className="text-[32px] font-medium leading-none tracking-[-0.03em]">
             {r.name}
           </h2>
-          <span className="rounded-full border border-line-strong px-2.5 py-0.5 text-[11px] text-ink-dim">{r.status}</span>
         </div>
         <p className="mt-2 text-ink-dim">
-          {r.event.name} · {r.event.declarations.join(", ")}
+          {r.event.name.replace(/\s*\([^)]*\)\s*$/, "").replace(/^Hurricane \/ Tropical Storm /, "Hurricane ")} · {r.event.declarations.join(", ")}
         </p>
         <p className="text-ink-dim">
           {r.county ? `${r.county} County, ` : ""}

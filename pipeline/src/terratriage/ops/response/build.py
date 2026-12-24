@@ -120,8 +120,12 @@ def build(area: str, *, skip: tuple[str, ...] = (), write: bool = True) -> dict[
             try:
                 vals = money.nsi_values(ar.bbox)
             except Exception as ex:  # noqa: BLE001
-                notes.append(f"USACE NSI values unavailable: {str(ex)[:120]}")
+                vals = money.stored_values(ar)
+                notes.append(f"USACE NSI values unavailable: {str(ex)[:120]}"
+                             + ("; the copy stored for the county was used" if vals else ""))
             cash = money.estimate(ar, vals)
+            if cash["building_loss_usd"] is None:
+                cash["building_loss_usd"] = _earlier_loss(area, ar.run.get("run_id"))
         except Exception as ex:  # noqa: BLE001
             errors["money"] = str(ex)[:200]
 
@@ -173,6 +177,17 @@ def build(area: str, *, skip: tuple[str, ...] = (), write: bool = True) -> dict[
         _write(os.path.join(OPS_OUT, f"{area}.response.json"), out)
         _write(os.path.join(OPS_OUT, f"{area}.response.layers.json"), layers)
     return out
+
+
+def _earlier_loss(area: str, run_id: str | None) -> dict | None:
+    """The loss already worked out for this same run, so an outage cannot erase it."""
+    try:
+        with open(os.path.join(OPS_OUT, f"{area}.response.json"), encoding="utf-8") as fh:
+            old = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    loss = (old.get("money") or {}).get("building_loss_usd") or {}
+    return loss if run_id and old.get("run_id") == run_id and loss.get("buildings_valued") else None
 
 
 def _merge(official: list[dict], osm_items: list[dict], same_m: float = 150.0) -> list[dict]:

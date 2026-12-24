@@ -1,6 +1,7 @@
 """Response products (ops/response/): offline, on a synthetic town."""
 from __future__ import annotations
 
+import json
 from datetime import date
 from types import SimpleNamespace
 
@@ -94,6 +95,29 @@ def test_facility_status_and_lifeline_colours(town):
     ll = {x["lifeline"]: x["status"] for x in res["lifelines"]}
     assert ll["safety_security"] == "red" and ll["food_water_shelter"] == "yellow"
     assert ll["water_systems"] == "grey"                 # nothing found is unknown, never green
+
+
+def test_an_outage_never_turns_a_loss_into_zero(town, monkeypatch, tmp_path):
+    from terratriage.ops import baseline
+    from terratriage.ops.response import build as rb
+
+    ar, _ = town
+    monkeypatch.setattr(money, "county_population", lambda s, c: 279210)
+    assert money.estimate(ar, {})["building_loss_usd"] is None
+    # the county's stored copy stands in for the service
+    fips = str(ar.features[0]["properties"].get("cbfips_2010") or "")[:5] or "37021"
+    ar.features[0]["properties"]["cbfips_2010"] = fips + "0000000000"
+    monkeypatch.setenv("NCR_BASELINE_DIR", str(tmp_path))
+    monkeypatch.setattr(baseline, "path", lambda f: str(tmp_path / f"{f}.json"))
+    (tmp_path / f"{fips}.json").write_text(json.dumps({
+        "columns": ["fd_id", "value_structure_usd", "value_contents_usd"], "buildings": [[100, 200000, None], [7, None, 1]]}))
+    assert money.stored_values(ar) == {100: (200000.0, 0.0)}
+    # and an earlier figure is kept only for the very same run
+    monkeypatch.setattr(rb, "OPS_OUT", str(tmp_path))
+    old = {"run_id": "r1", "money": {"building_loss_usd": {"low": 1, "high": 2, "buildings_valued": 3}}}
+    (tmp_path / "a.response.json").write_text(json.dumps(old))
+    assert rb._earlier_loss("a", "r1")["high"] == 2
+    assert rb._earlier_loss("a", "r2") is None and rb._earlier_loss("b", "r1") is None
 
 
 def test_money_uses_level_ranges_and_fema_debris(town, monkeypatch):

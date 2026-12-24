@@ -18,7 +18,7 @@ const SECTIONS: [string, string][] = [
 
 const START: [string, string, ReactNode][] = [
   ["#/", "See the damage", "Assess, then open an area. Export has the FEMA packet, GIS files and brief."],
-  ["#/", "Assess a new place", "Assess, then New. Pick what happened and where. A small area takes about 2 minutes."],
+  ["#/", "Assess a new place", "Assess, then New. Pick what happened and where. A small area takes about 5 minutes."],
   ["#/", "Settle uncertain calls", "Open an area, then Review. Compare before and after and choose a level."],
   ["#/", "Plan the response", "Open an area, then Respond: who is cut off, where to search first, landing sites to scout."],
   ["#/field", "Report a building", "Field. Take a photo, pick the building, choose a level. Works without signal."],
