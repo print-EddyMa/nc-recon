@@ -36,14 +36,16 @@ def _short(r: dict) -> str:
     return ", ".join(out) or str(r.get("display_name") or "")[:120]
 
 
-# another state, written after a comma or at the end: ", TN", "Marion Virginia"
-_OTHER_STATE = re.compile(
-    r"(?:,\s*|\s)(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[DEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|"
-    r"W[AIVY]|Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|"
-    r"Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|"
-    r"Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|Ohio|Oklahoma|Oregon|Pennsylvania|"
-    r"Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|Wisconsin|Wyoming)"
-    r"(?:\s+\d{5}(?:-\d{4})?)?\s*$", re.I)
+# another state is named: its two letters after a comma or before a ZIP code, or its
+# name at the end. "12 Oak Ct" and "Rocky Mt" are not Connecticut and Montana, and
+# Washington is also a town in Beaufort County.
+_ZIP = r"\d{5}(?:-\d{4})?"
+_CODES = (r"(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[DEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])")
+_NAMES = (r"(?:Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|"
+          r"Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|"
+          r"Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|Ohio|Oklahoma|Oregon|Pennsylvania|"
+          r"Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington DC|Wisconsin|Wyoming)")
+_OTHER_STATE = re.compile(rf",\s*{_CODES}(?:\s+{_ZIP})?\s*$|\s{_CODES}\s+{_ZIP}\s*$|(?:,\s*|\s){_NAMES}(?:\s+{_ZIP})?\s*$", re.I)
 _GRID = re.compile(r"^\d{1,2}\s*[C-HJ-NP-X]\s*[A-HJ-NP-Z]{2}\s*(?:\d\s*){4,10}$", re.I)
 
 

@@ -177,7 +177,7 @@ export function Search({ live, onPick, className = "" }: { live: boolean; onPick
                   </>
                 ) : (
                   <span className="min-w-0 flex-1 truncate text-[14px] text-ink-dim">
-                    Look up <b className="font-semibold text-ink">{r.ask}</b> as an address or place
+                    Search everywhere for <b className="font-semibold text-ink">{r.ask}</b>
                   </span>
                 )}
               </li>

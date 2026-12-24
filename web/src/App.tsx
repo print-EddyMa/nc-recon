@@ -66,7 +66,7 @@ function parseHash(): Route {
   if (m) return { screen: "county", fips: m[1] };
   for (const s of ["new", "field", "verify", "help", "sources"] as const) if (h.startsWith(`#/${s}`)) return { screen: s };
   // #/conditions was its own screen until December 2026; it is the map now
-  if (/^(#\/?|#main|#\/conditions.*)?$/.test(h)) return { screen: "map", view: { kind: "now" } };
+  if (/^(#\/?|#main|#\/ops\/?|#\/conditions.*)?$/.test(h)) return { screen: "map", view: { kind: "now" } };
   return { screen: "missing" };
 }
 
@@ -97,7 +97,8 @@ export default function App() {
 function Console() {
   const [route, setRoute] = useState(parseHash);
   // something found by the search that is on the map but has no page
-  const [spot, setSpot] = useState<{ s: Spot; n: number } | null>(null);
+  const [spot, setSpot] = useState<Spot | null>(null);
+  const spotUsed = useCallback(() => setSpot(null), []);
   // undefined until the server says, so no live feed is asked for from an
   // offline laptop
   const off = useOffline();
@@ -124,8 +125,7 @@ function Console() {
 
   const pick = useCallback((h: Hit) => {
     if (h.spot) {
-      const s = h.spot;
-      setSpot((c) => ({ s, n: (c?.n ?? 0) + 1 }));
+      setSpot(h.spot);
       window.location.hash = "#/";
     } else if (h.hash) window.location.hash = h.hash;
   }, []);
@@ -195,7 +195,7 @@ function Console() {
           <Suspense fallback={<Loading />}>
             {route.screen === "map" && view && (
               <ErrorBoundary label="The map">
-                {off === undefined ? <Loading /> : <Home view={view} spot={spot} offline={offline} />}
+                {off === undefined ? <Loading /> : <Home view={view} spot={spot} onSpotUsed={spotUsed} offline={offline} />}
               </ErrorBoundary>
             )}
             {route.screen === "ops" && (

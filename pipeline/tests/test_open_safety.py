@@ -139,6 +139,15 @@ def test_geocode_looks_in_north_carolina_first(monkeypatch):
                      ("Bristol, TN 37620", "0"), ("200 Main St, Marion NC", "1")]
 
 
+@pytest.mark.parametrize("q, elsewhere", [
+    ("12 Oak Ct", False), ("Buncombe Co", False), ("Rocky Mt", False), ("200 Main St, Washington", False),
+    ("5 River Rd, Marion NC", False), ("Virginia Ave, Asheville", False), ("28752", False),
+    ("Bristol, TN", True), ("Bristol TN 37620", True), ("Marion, Virginia", True), ("Greenville South Carolina 29601", True),
+])
+def test_only_a_named_state_leaves_north_carolina(q, elsewhere):
+    assert bool(geocode_api._OTHER_STATE.search(q)) is elsewhere
+
+
 def test_a_grid_reference_is_read_here_and_never_sent_out(monkeypatch):
     def out(*a, **k):
         raise AssertionError("a grid reference went to the address service")

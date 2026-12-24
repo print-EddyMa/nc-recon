@@ -61,7 +61,8 @@ export function ExampleReport() {
           ))}
         </dl>
         <p className="mt-4 text-sm text-ink-dim">
-          Not confirmed by anyone at the building. Flood damage is hard to see from above, so an inspection on the ground decides.
+          Not confirmed by anyone at the building. In our one test against county records, 1 in 9 flood damage calls was right, so an
+          inspection on the ground decides.
         </p>
       </div>
     </article>

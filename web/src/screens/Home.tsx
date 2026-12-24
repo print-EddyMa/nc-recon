@@ -255,7 +255,18 @@ const agoLabel = (ms: number) => {
   return `${h} h ${m % 60} min ago`;
 };
 
-export default function Home({ view, spot, offline }: { view: HomeView; spot: { s: Spot; n: number } | null; offline: boolean }) {
+export default function Home({
+  view,
+  spot,
+  onSpotUsed,
+  offline,
+}: {
+  view: HomeView;
+  /** something the search found that is on the map but has no page */
+  spot: Spot | null;
+  onSpotUsed: () => void;
+  offline: boolean;
+}) {
   // start already framed on NC (shifted east to clear the left panel); the
   // fitBounds effect refines it once the container is measured
   const { containerRef, mapRef, ready, styleEpoch, drawn, failed } = useMapLibre({
@@ -726,6 +737,20 @@ export default function Home({ view, spot, offline }: { view: HomeView; spot: { 
     return b ? { key: `d${view.id}`, box: b, max: 10 } : null;
   }, [view, place, disaster, shapes]);
   const framed = useRef("");
+  // a search result that is a thing on the map, not a page. It goes before the
+  // framing below, which would otherwise pull the map back to the whole state.
+  const atSpot = useRef(false);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !spot || view.kind !== "now") return;
+    framed.current = "now";
+    atSpot.current = true;
+    map.resize();
+    setSelected(spot);
+    if (spot.camera) setCamBust(Date.now());
+    flyTo(spot.coord, spot.zoom);
+    onSpotUsed();
+  }, [ready, mapRef, spot, view.kind, flyTo, onSpotUsed]);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || !target || framed.current === target.key) return;
@@ -739,19 +764,11 @@ export default function Home({ view, spot, offline }: { view: HomeView; spot: { 
     if (!ready) return;
     const t = window.setTimeout(() => {
       mapRef.current?.resize();
-      if (target && framed.current === target.key && target.key === "now") fitBox(target.box, false, target.max);
+      if (target && framed.current === target.key && target.key === "now" && !atSpot.current) fitBox(target.box, false, target.max);
     }, 350);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
-  // a search result that is a thing on the map, not a page
-  const spotN = useRef(0);
-  useEffect(() => {
-    if (!ready || !spot || spotN.current === spot.n) return;
-    spotN.current = spot.n;
-    setSelected(spot.s);
-    flyTo(spot.s.coord, spot.s.zoom);
-  }, [ready, spot, flyTo]);
   const viewKey = view.kind === "now" ? "now" : (target?.key ?? "");
   useEffect(() => {
     if (viewKey !== "now") setSelected(null);
