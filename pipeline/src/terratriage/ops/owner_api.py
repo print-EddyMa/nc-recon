@@ -14,6 +14,8 @@ until the area is retired as a hold-out.
 """
 from __future__ import annotations
 
+import os
+import re
 import time
 
 from fastapi import APIRouter, Header, HTTPException, Request
@@ -45,7 +47,7 @@ class RevokeReq(BaseModel):
 
 
 class LookupReq(BaseModel):
-    area: str = Field(max_length=40)
+    area: str | None = Field(default=None, max_length=40)
     q: str | None = Field(default=None, max_length=120)
     lon: float | None = Field(default=None, ge=-180, le=180)
     lat: float | None = Field(default=None, ge=-90, le=90)
@@ -118,10 +120,39 @@ def owner_chip(req: TokenReq, request: Request):
                     headers={"Cache-Control": "no-store"})
 
 
+def _open_areas() -> list[str]:
+    """Assessments a street question may be answered from: never a test area."""
+    from .truth import area_role
+
+    out = []
+    for f in sorted(os.listdir(owner.OPS_OUT)) if os.path.isdir(owner.OPS_OUT) else []:
+        a = f[:-8]
+        if f.endswith(".geojson") and re.fullmatch(r"[a-z0-9_]{1,40}", a) and area_role(a, _load(a)) != "TEST":
+            out.append(a)
+    return out
+
+
+# one answer for "never assessed", "held out for testing" and "mistyped": it says nothing about which
+NOT_COVERED = "No street check covers that address yet."
+
+
 @router.post("/lookup")
 def lookup(req: LookupReq, request: Request):
-    area = _area(req.area)
-    _not_test(area)
+    if req.area is None:
+        if not req.q:
+            raise HTTPException(400, "give an address")
+        if not re.match(r"\s*\d", req.q):
+            return {"answer": "not_found", "text": "Start with the house number, like 217 Main St."}
+        hit = owner.find_anywhere(req.q, _open_areas())
+        if hit["towns"]:
+            return {"answer": "which_town", "towns": hit["towns"],
+                    "text": "That street is in more than one town. Add the town or ZIP code."}
+        if hit["found"] is None:
+            return {"answer": "not_found", "text": NOT_COVERED}
+        area = hit["found"]
+    else:
+        area = _area(req.area)
+        _not_test(area)
     lon, lat = req.lon, req.lat
     if req.q:
         pt = owner.find_address(area, req.q)
@@ -132,7 +163,7 @@ def lookup(req: LookupReq, request: Request):
         lon, lat = pt
     if lon is None or lat is None:
         raise HTTPException(400, "give an address (q) or a point (lon, lat)")
-    out = owner.nearby(area, lon, lat)
+    out = {**owner.nearby(area, lon, lat), "place": owner.place_name(area)}
     # a rounded centre (about 100 m) so the map can show the place asked about, not the building
     out["center"] = [round(lon, 3), round(lat, 3)]
     audit.record("public_lookup", request, area)

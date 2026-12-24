@@ -27,7 +27,7 @@ export interface Me {
 }
 
 async function detail(r: Response, fallback: string): Promise<string> {
-  if (r.status === 401) return "Sign in with your NC Recon key (the key button, top right)";
+  if (r.status === 401) return "Sign in with your NC Recon key (Access key, in the menu)";
   try {
     const j = (await r.json()) as { detail?: unknown };
     if (typeof j.detail === "string") return j.detail;

@@ -119,6 +119,35 @@ def test_geocode_is_cached_and_fails_politely(opened, client, monkeypatch):  # n
     assert client.get("/ops/geocode", params={"q": "Asheville"}).status_code == 502
 
 
+def test_geocode_looks_in_north_carolina_first(monkeypatch):
+    asked = []
+
+    def fake(url, **k):
+        asked.append((k["params"]["q"], k["params"]["bounded"]))
+        if k["params"]["bounded"] == "1" and "Marion" not in k["params"]["q"]:
+            return []
+        return [{"lat": "35.68", "lon": "-82.0", "addresstype": "road", "name": "Main Street",
+                 "address": {"city": "Marion", "state": "North Carolina"}}]
+    monkeypatch.setattr("terratriage.ops.collect.base.http_json", fake)
+    monkeypatch.setattr(geocode_api.time, "sleep", lambda s: None)
+    geocode_api._cache.clear()
+    assert geocode_api.search("200 Main St, Marion")
+    assert geocode_api.search("Chicago Loop")
+    assert geocode_api.search("Bristol, TN 37620")
+    assert geocode_api.search("200 Main St, Marion NC")
+    assert asked == [("200 Main St, Marion", "1"), ("Chicago Loop", "1"), ("Chicago Loop", "0"),
+                     ("Bristol, TN 37620", "0"), ("200 Main St, Marion NC", "1")]
+
+
+def test_a_grid_reference_is_read_here_and_never_sent_out(monkeypatch):
+    def out(*a, **k):
+        raise AssertionError("a grid reference went to the address service")
+    monkeypatch.setattr("terratriage.ops.collect.base.http_json", out)
+    r = geocode_api.search("17S LV 7512 3781")[0]
+    assert r["kind"] == "grid" and abs(r["lat"] - 35.576) < 0.01 and abs(r["lon"] + 82.378) < 0.01
+    assert geocode_api.search("17slv75123781")[0]["lat"] == r["lat"]
+
+
 def test_the_building_index_is_read_once_and_warmed(opened, client):  # noqa: F811
     import threading
     field._index.update(key=None, cells={}, n=0)

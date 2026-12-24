@@ -37,8 +37,12 @@ export interface OwnerRecord {
 }
 
 export interface LookupAnswer {
-  area: string;
-  answer: "banded" | "too_few" | "not_found";
+  area?: string;
+  /** the assessed town the address is in */
+  place?: string;
+  answer: "banded" | "too_few" | "not_found" | "which_town";
+  /** the same street is in more than one town */
+  towns?: string[];
   text: string;
   note?: string;
   severe_band?: "few" | "some" | "many" | "most";
@@ -81,8 +85,8 @@ export async function loadRecordChip(token: string, kind: "pre" | "post"): Promi
 }
 
 /** POST, so the address someone types never sits in a URL an access log keeps. */
-export async function lookup(area: string, q: string): Promise<LookupAnswer> {
-  const r = await post("/ops/lookup", { area, q });
+export async function lookup(q: string): Promise<LookupAnswer> {
+  const r = await post("/ops/lookup", { q });
   if (r.status === 429) throw new Error("Too many checks from this connection. Wait a minute and try again.");
   if (!r.ok) throw new Error(await detail(r, `check failed (${r.status})`));
   return r.json();

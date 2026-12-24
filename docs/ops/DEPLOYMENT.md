@@ -28,12 +28,12 @@ docker compose logs -f ncrecon     # wait for "Uvicorn running"
 ```
 
 Open `https://<NCR_DOMAIN>/`. The token is the county's admin key: paste it
-once with the key button (top right), then open **County → Team** and issue a
+once under **Access key** in the menu (top right), then open **County records → Team** and issue a
 personal key to each person (admin, inspector or viewer). Keys are shown
 once; revoke them there when someone leaves. From a shell:
 `docker compose exec ncrecon python -m terratriage.ops.keys add --name "Pat Lee" --role inspector`.
 
-Before an event, build the county baseline (**County → Baseline**, or
+Before an event, build the county baseline (**County records → Baseline**, or
 `python -m terratriage.ops.baseline --county 37199`), so inspectors can file
 field reports on day one and every confirmed report carries a dollar value.
 
@@ -46,7 +46,7 @@ field reports on day one and every confirmed report carries a dollar value.
   localhost": behind the proxy every request is local, so none is trusted.
 * **Public without a token:** area summaries, tract-level public summaries
   (no addresses, counts under 5 withheld), people/need by tract, data-source
-  health, the accuracy report, and the Conditions map.
+  health, the accuracy report, the live map and past disasters.
 * **Personal keys and roles.** Admin (everything, including keys), inspector
   (read, file field reports, log debris loads) and viewer (read). Only the
   SHA-256 of a key is stored. Every field report, review, key and recovery

@@ -225,7 +225,7 @@ export default function Verify() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <section className="min-w-0">
-          <h1 className="title-display text-[28px]">Verify</h1>
+          <h1 className="title-display text-[28px]">Check uncertain buildings</h1>
           <p className="mt-1 text-[13px] text-ink-dim">
             Judge buildings from their images alone. Two matching answers settle one.
           </p>

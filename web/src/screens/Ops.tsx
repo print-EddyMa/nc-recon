@@ -1,7 +1,5 @@
-/* Hallmark · screen: Assess · macrostructure: Workbench (rail · map · inspector)
- * The screen answers one question at a time: where is it worst (rail and
- * overview), what does this area look like (map), what should I do next
- * (inspector tabs, with the next step written out). */
+/* One assessed area (map and inspector), or the form for a new one. The state
+ * map, the search and everything else live in Home and the shell. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import { GeoJsonLayer, PathLayer, PolygonLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
@@ -17,16 +15,13 @@ import {
   FEMA_LABEL,
   HAZARD_LABEL,
   NOT_ASSESSED_HEX,
-  POST_SOURCE_LABEL,
-  ago,
-  cancelJob,
   checkCoverageFull,
+  checkCoverageNew,
   createEvent,
   deleteArea,
   downloadExport,
   downloadIda,
   eventFromFema,
-  fmtDuration,
   imageryDate,
   imageryTileUrl,
   isOpsUrl,
@@ -39,7 +34,6 @@ import {
   loadResponseLayers,
   type ResponseLayers,
   loadImpact,
-  loadJobs,
   loadLabels,
   loadOpsArea,
   loadOpsAreas,
@@ -68,16 +62,11 @@ import {
   type OpsProps,
 } from "../lib/ops";
 import { API_URL } from "../lib/catalog";
-import {
-  EVENT_TYPES,
-  HAZARD_DOT,
-  loadSuggestions,
-  prefillFrom,
-  type AssessPrefill,
-  type EventTypeId,
-  type Suggestion,
-  type Suggestions,
-} from "../lib/suggest";
+import { EVENT_TYPES, pendingAssess, type AssessPrefill, type EventTypeId } from "../lib/suggest";
+import { areaTitle, plainEvent, sevOf } from "../lib/areas";
+import { loadAreasShared } from "../lib/find";
+import { useJobs } from "../lib/jobs";
+import { NC_BBOX } from "../lib/nc";
 import { loadOffline, offlineReason, useOffline } from "../lib/offline";
 import SwipeCompare from "../components/map/SwipeCompare";
 import { heightOf, useBuildings3D } from "../components/map/useBuildings3D";
@@ -85,14 +74,12 @@ import { MapLoading } from "../components/map/MapLoading";
 import { GROUND_PAINT, GROUND_TILES } from "../lib/ground";
 import { PlaceSearch } from "../components/ui/PlaceSearch";
 import References from "../components/ops/References";
-import SitBrief from "../components/ops/SitBrief";
 import { ChecksPanel, VerdictLine } from "../components/ops/Checks";
 import Respond from "../components/ops/Respond";
 import { AlphaEarthToggle } from "../components/ops/AlphaEarthLayer";
 import { useAlphaEarth, useAlphaEarthMapLayer, type AlphaEarthLayerData } from "../lib/alphaearth";
 import {
   Button,
-  DamageStrip,
   Disclosure,
   Empty,
   Figure,
@@ -119,7 +106,9 @@ const NC_CENTER: [number, number] = [-81.2, 35.5];
 
 /** Which of the assessment's own images sits under the structures. */
 type ImageryMode = "post" | "pre" | "swipe" | "off";
-type Tab = "overview" | "brief" | "review" | "respond" | "people" | "checks";
+/** Two tabs on screen: Summary and Review. The other three are sections of
+ * Summary, kept in the address so a link can open one. */
+type Tab = "overview" | "review" | "respond" | "people" | "checks";
 type LevelKey = FemaClass | "none";
 
 /** The square a new assessment would cover: centre + half-width in metres. */
@@ -139,16 +128,6 @@ const previewRing = ({ lon, lat, half_m }: Preview): [number, number][] => {
   ];
 };
 
-/** The name an analyst gave the area; older assessments only have their id. */
-const areaTitle = (id: string, name?: string) =>
-  name ||
-  id
-    .replace(/_[0-9a-f]{4}$/, "")
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-
-const sevOf = (a: { expected_counts: Partial<Record<FemaClass, number>> }) =>
-  (a.expected_counts.major ?? 0) + (a.expected_counts.destroyed ?? 0);
 const sevRange = (a: { expected_counts_80pct?: Partial<Record<FemaClass, [number, number]>> }) => {
   const r = a.expected_counts_80pct ?? {};
   return [(r.major?.[0] ?? 0) + (r.destroyed?.[0] ?? 0), (r.major?.[1] ?? 0) + (r.destroyed?.[1] ?? 0)];
@@ -176,7 +155,7 @@ const isOpen = (p: OpsProps, labels: Record<string, string>) => p.needs_review &
 
 // --------------------------------------------------------------------------- //
 const LABEL_WORD: Record<string, string> = { ...FEMA_LABEL, cannot_tell: "Can't tell" };
-const TAB_IDS: Tab[] = ["overview", "brief", "review", "respond", "people", "checks"];
+const TAB_IDS: Tab[] = ["overview", "review", "respond", "people", "checks"];
 
 export default function Ops({
   areaId,
@@ -189,9 +168,6 @@ export default function Ops({
   onPickArea: (id: string | null) => void;
 }) {
   const [areas, setAreas] = useState<OpsAreaSummary[] | null>(null);
-  const [areasErr, setAreasErr] = useState<string | null>(
-    API_URL ? null : "no assessment service configured",
-  );
   const [fc, setFc] = useState<OpsCollection | null>(null);
   const [areaErr, setAreaErr] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -199,13 +175,12 @@ export default function Ops({
   const [hidden, setHidden] = useState<Set<LevelKey>>(() => new Set());
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [addresses, setAddresses] = useState<Record<string, string>>({});
-  const [newOpen, setNewOpen] = useState(false);
-  // a suggestion's "Assess" (here or on the home page): what the form starts from
-  const [prefill, setPrefill] = useState<{ p: AssessPrefill; n: number } | null>(null);
-  // with an area open the area list folds to a thin strip (md and up); it
-  // folds again whenever another area is opened
-  const [railOpenFor, setRailOpenFor] = useState<string | null>(null);
-  const [pick, setPick] = useState<[number, number] | null>(null);
+  // no area in the address: this is the form for a new one
+  const newOpen = !areaId;
+  const [prefill] = useState(() => pendingAssess().p);
+  const [pick, setPick] = useState<[number, number] | null>(() =>
+    !areaId && prefill?.lon != null && prefill?.lat != null ? [prefill.lon, prefill.lat] : null,
+  );
   const [picking, setPicking] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [imagery, setImagery] = useState<ImageryMode>("post");
@@ -216,10 +191,16 @@ export default function Ops({
   const [terrain, setTerrain] = useState(false);
   // offline: no new assessments (they fetch imagery) and no terrain tiles
   const off = useOffline();
-  const noNew = off?.offline ? offlineReason(off, /assess/i) : null;
   // hold B: the before-event image, for as long as the key is down
   const [peek, setPeek] = useState(false);
+  // brief moved to Export; an old link to it opens the summary
   const [tab, setTab] = useState<Tab>(TAB_IDS.includes(startTab as Tab) ? (startTab as Tab) : "overview");
+  // a link to another section of the area already open
+  const [asked, setAsked] = useState(startTab);
+  if (asked !== startTab) {
+    setAsked(startTab);
+    setTab(TAB_IDS.includes(startTab as Tab) ? (startTab as Tab) : "overview");
+  }
   useEffect(() => {
     if (!areaId) return;
     const want = tab === "overview" ? `#/ops/${areaId}` : `#/ops/${areaId}/${tab}`;
@@ -228,15 +209,6 @@ export default function Ops({
   // the Respond tab draws its own layers and can centre the map on a place
   const [resp, setResp] = useState<ResponseLayers | null>(null);
   const [focus, setFocus] = useState<{ ll: [number, number]; n: number } | null>(null);
-  const [eventPick, setEventPick] = useState<string | null>(null);
-  const latestEvent = useMemo(() => {
-    const evs = (areas ?? []).map((a) => a.event).filter(Boolean);
-    // NC Recon opens on North Carolina: NC events first, then the most recent
-    const nc = (e: (typeof evs)[number]) => (e.declarations ?? []).some((d) => d.endsWith("-NC"));
-    evs.sort((a, b) => Number(nc(b)) - Number(nc(a)) || (b.incident_begin ?? "").localeCompare(a.incident_begin ?? ""));
-    return evs[0]?.id ?? null;
-  }, [areas]);
-  const fitEvent = eventPick ?? latestEvent;
   const [reload, setReload] = useState(0);
   useEffect(() => {
     if (tab !== "respond" || !areaId) return;
@@ -256,82 +228,22 @@ export default function Ops({
     if (id) setTab("review");
   }, []);
 
-  const startFrom = useCallback((p: AssessPrefill) => {
-    setPrefill((cur) => ({ p, n: (cur?.n ?? 0) + 1 }));
-    if (p.lon != null && p.lat != null) {
-      setPick([p.lon, p.lat]);
-      setFocus((f) => ({ ll: [p.lon!, p.lat!], n: (f?.n ?? 0) + 1 }));
-    } else setPick(null);
-    setNewOpen(true);
-  }, []);
-  // someone pressed a storm on the home page: open the form with it filled in
-  useEffect(() => {
-    if (areaId) return;
-    try {
-      const raw = sessionStorage.getItem("ncr:assess");
-      if (!raw) return;
-      sessionStorage.removeItem("ncr:assess");
-      const x = JSON.parse(raw) as Suggestion;
-      if (typeof x?.title === "string" && typeof x?.hazard === "string") startFrom(prefillFrom(x, []));
-    } catch {
-      /* private window, or something else wrote there */
-    }
-  }, [areaId, startFrom]);
-
   const refreshAreas = useCallback(() => {
     if (!API_URL) return;
     loadOpsAreas()
-      .then((a) => {
-        setAreas(a);
-        setAreasErr(null);
-      })
-      .catch((e: Error) => setAreasErr(e.message));
+      .then(setAreas)
+      .catch(() => {});
   }, []);
   useEffect(refreshAreas, [refreshAreas]);
 
-  // Assessment jobs live on the server (and survive its restarts), so the list
-  // is polled rather than held here: 4 s while one is going, 30 s otherwise so
-  // a job a colleague started still shows up.
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const lastStatus = useRef(new Map<string, Job["status"]>());
-  const watching = useRef<string | null>(null); // the job submitted from this form
-  const refreshJobs = useCallback(async () => {
-    if (!API_URL) return;
-    let list: Job[];
-    try {
-      list = await loadJobs();
-    } catch {
-      return; // no responder token yet, or the service is away: keep what we have
-    }
-    for (const j of list) {
-      const was = lastStatus.current.get(j.id);
-      lastStatus.current.set(j.id, j.status);
-      if (!was || was === j.status || (was !== "queued" && was !== "running")) continue;
-      if (j.status === "done") {
-        toast.success(
-          j.warnings?.length
-            ? `${j.name}: assessment complete, with warnings`
-            : `${j.name}: assessment complete`,
-        );
-        refreshAreas();
-        if (j.area === areaId) setReload((n) => n + 1); // this area, assessed again
-        else if (watching.current === j.id) onPickArea(j.area);
-        if (watching.current === j.id) watching.current = null;
-      } else if (j.status === "failed") toast.error(`${j.name}: ${j.error ?? "assessment failed"}`);
-      else if (j.status === "lost") toast.error(`${j.name}: ${j.error ?? "assessment lost"}`);
-    }
-    setJobs(list);
-  }, [refreshAreas, onPickArea, areaId]);
-  const anyActive = jobs.some(jobActive);
+  const { jobs, started, done } = useJobs();
+  const doneN = useRef(done?.n ?? 0);
   useEffect(() => {
-    const tick = () => void refreshJobs();
-    const first = window.setTimeout(tick, 0);
-    const t = window.setInterval(tick, anyActive ? 4000 : 30000);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(t);
-    };
-  }, [refreshJobs, anyActive]);
+    if (!done || done.n === doneN.current) return;
+    doneN.current = done.n;
+    refreshAreas();
+    if (done.area === areaId) setReload((n) => n + 1); // this area, assessed again
+  }, [done, areaId, refreshAreas]);
 
   // the screen is remounted per area (key={areaId} in App), so state starts
   // clean; `reload` bumps when this area has been assessed again
@@ -423,10 +335,6 @@ export default function Ops({
         return;
       }
       if (!sel) {
-        if (e.key === "n" && API_URL && !noNew) {
-          e.preventDefault();
-          setNewOpen(true);
-        }
         return;
       }
       const i = "01234".indexOf(e.key);
@@ -456,121 +364,22 @@ export default function Ops({
       window.removeEventListener("keyup", onUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [sel, queue, label, select, fc, imagery, noNew]);
+  }, [sel, queue, label, select, fc, imagery]);
 
-  const onSubmitted = useCallback(
-    (j: Job) => {
-      watching.current = j.id;
-      lastStatus.current.set(j.id, j.status);
-      setJobs((cur) => [j, ...cur.filter((x) => x.id !== j.id)]);
-      setNewOpen(false);
-      setPick(null);
-      setPicking(false);
-      void refreshJobs();
-    },
-    [refreshJobs],
-  );
-  const onCancelJob = useCallback(
-    async (j: Job) => {
-      try {
-        await cancelJob(j.id);
-        if (watching.current === j.id) watching.current = null;
-        toast(`${j.name}: assessment cancelled`);
-      } catch (e) {
-        toast.error((e as Error).message);
-      }
-      void refreshJobs();
-    },
-    [refreshJobs],
-  );
   const onPick = useCallback((ll: [number, number] | null) => {
     setPicking(false);
-    if (ll) {
-      setPick(ll);
-      setNewOpen(true);
-    }
+    if (ll) setPick(ll);
   }, []);
-
-  const railFolded = !!areaId && railOpenFor !== areaId;
-  const noRail = !areaId;
 
   // swipe compares two flat maps: in 3D the after image stays under the buildings
   const shownImagery: ImageryMode = peek && fc ? "pre" : view3d && imagery === "swipe" ? "post" : imagery;
   const records = (fc?.properties.provenance?.imagery ?? []) as ImageryRecord[];
 
   return (
-    // phone: one scrolling column. md: rail on the left, map over the
-    // inspector on the right. xl: three columns, each scrolling by itself.
-    <div
-      className={`grid h-full min-h-0 grid-cols-1 overflow-y-auto md:grid-rows-[minmax(0,3fr)_minmax(0,2fr)] md:overflow-hidden xl:grid-rows-1 ${
-        noRail
-          ? "md:grid-cols-[1fr] xl:grid-cols-[1fr_408px]"
-          : railFolded
-            ? "md:grid-cols-[44px_1fr] xl:grid-cols-[44px_1fr_408px]"
-            : "md:grid-cols-[288px_1fr] xl:grid-cols-[288px_1fr_408px]"
-      }`}
-    >
-      {/* ---------------------------- rail ---------------------------- */}
-      <aside
-        className={`flex-col border-line bg-surface md:row-span-2 md:min-h-0 md:border-r xl:row-span-1 ${
-          noRail ? "hidden" : "order-last flex border-t md:order-none md:border-t-0"
-        }`}
-        aria-label="Assessed areas"
-      >
-        {railFolded && (
-          <button
-            className="hidden h-full flex-col items-center gap-3 pt-3 text-ink-dim hover:bg-surface-2 hover:text-ink md:flex"
-            onClick={() => setRailOpenFor(areaId)}
-            aria-expanded={false}
-            title="Show all areas"
-          >
-            <Icon name="chevron" className="h-4 w-4" />
-            <span className="text-xs font-semibold [writing-mode:vertical-rl]">Areas{areas ? ` · ${areas.length}` : ""}</span>
-          </button>
-        )}
-        <div className={`flex h-11 shrink-0 items-center gap-2 border-b border-line px-3 ${railFolded ? "md:hidden" : ""}`}>
-          {areaId && (
-            <button
-              className="hidden text-ink-faint hover:text-ink md:block"
-              onClick={() => setRailOpenFor(null)}
-              aria-label="Fold the area list"
-              title="Fold the area list"
-            >
-              <Icon name="chevron" className="h-4 w-4 rotate-180" />
-            </button>
-          )}
-          <h2 className="text-sm font-semibold text-ink">Areas</h2>
-          {areas && <span className="tnum font-mono text-xs text-ink-faint">{areas.length}</span>}
-          <Button
-            variant="primary"
-            size="sm"
-            className="ml-auto"
-            icon={<Icon name="plus" className="h-3.5 w-3.5" />}
-            onClick={() => setNewOpen(true)}
-            disabled={!API_URL || !!noNew}
-            title={noNew ?? "New assessment (N)"}
-          >
-            New assessment
-          </Button>
-        </div>
-        <div className={`md:min-h-0 md:flex-1 md:overflow-y-auto ${railFolded ? "md:hidden" : ""}`}>
-          <JobsPanel jobs={jobs} onOpen={onPickArea} onCancel={onCancelJob} />
-          <AreaList
-            areas={areas}
-            err={areasErr}
-            areaId={areaId}
-            onPick={onPickArea}
-            framed={areaId ? null : fitEvent}
-            onFrame={(id) => {
-              setEventPick(id);
-              if (areaId) onPickArea(null);
-            }}
-          />
-        </div>
-      </aside>
-
+    // phone: the map, then the panel under it, in one scroll. Wider: side by side.
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
       {/* ---------------------------- map ----------------------------- */}
-      <section className="relative h-[42svh] min-h-[260px] bg-canvas md:h-auto md:min-h-0" aria-label="Map">
+      <section className="relative h-[46svh] min-h-[260px] shrink-0 bg-canvas md:h-auto md:min-h-0 md:min-w-0 md:flex-1" aria-label="Map">
         <OpsMap
           fc={fc}
           areaId={areaId}
@@ -588,7 +397,6 @@ export default function Ops({
           onPick={onPick}
           resp={tab === "respond" ? resp : null}
           focus={focus}
-          fitEvent={areaId ? null : fitEvent}
           view3d={!!areaId && view3d}
           terrain={terrain && !off?.offline}
           alphaearth={aef}
@@ -652,7 +460,7 @@ export default function Ops({
               /40[13]/.test(areaErr) ? (
                 <>
                   Structure-level results need responder access (<Icon name="key" className="inline h-3.5 w-3.5" />{" "}
-                  in the top bar). The public summary needs none.
+                  in the menu). The public summary needs none.
                 </>
               ) : (
                 `Could not load this assessment (${areaErr}).`
@@ -668,35 +476,21 @@ export default function Ops({
 
       {/* -------------------------- inspector ------------------------- */}
       <aside
-        className="flex flex-col border-t border-line bg-surface md:min-h-0 xl:border-l xl:border-t-0"
+        className="flex flex-col border-t border-line bg-surface md:min-h-0 md:w-[380px] md:shrink-0 md:border-l md:border-t-0 lg:w-[408px]"
         aria-label="Inspector"
       >
         {newOpen ? (
           <NewAssessment
-            key={prefill?.n ?? 0}
-            prefill={prefill?.p}
+            prefill={prefill}
             pick={pick}
             picking={picking}
             onPickToggle={() => setPicking((v) => !v)}
             onPreview={setPreview}
-            onSubmitted={onSubmitted}
-            onClose={() => {
-              setNewOpen(false);
-              setPicking(false);
-              setPrefill(null);
+            onSubmitted={(j) => {
+              started(j);
+              onPickArea(null);
             }}
-          />
-        ) : !areaId ? (
-          <Overview
-            areas={areas}
-            err={areasErr}
-            eventId={fitEvent}
-            onEvent={setEventPick}
-            onOpen={onPickArea}
-            onNew={() => setNewOpen(true)}
-            jobs={jobs}
-            onCancelJob={onCancelJob}
-            onAssess={startFrom}
+            onClose={() => onPickArea(null)}
           />
         ) : fc ? (
           <AreaInspector
@@ -717,13 +511,13 @@ export default function Ops({
             rerunning={jobs.some((j) => j.area === areaId && jobActive(j))}
             onRerun={async () => {
               try {
-                onSubmitted(await reassessArea(areaId));
+                started(await reassessArea(areaId));
               } catch (e) {
                 toast.error((e as Error).message);
               }
             }}
             onDeleted={() => {
-              refreshAreas();
+              void loadAreasShared(true).catch(() => {});
               onPickArea(null);
             }}
           />
@@ -743,428 +537,6 @@ function MapNotice({ children }: { children: ReactNode }) {
   );
 }
 
-// --------------------------------------------------------------------------- //
-// rail: jobs and areas
-// --------------------------------------------------------------------------- //
-const STEPS = ["choosing imagery", "fetching imagery", "assessing structures", "estimating people", "writing brief", "planning the response"];
-
-const JOB_STATUS: Record<Job["status"], string> = {
-  queued: "Waiting for the previous assessment",
-  running: "Running",
-  done: "Complete",
-  failed: "Failed",
-  cancelled: "Cancelled",
-  lost: "Interrupted",
-};
-const JOB_SHOWN_FOR_S = 24 * 3600;
-const CANCELLED_SHOWN_FOR_S = 10 * 60;
-const DISMISSED_KEY = "terratriage:dismissedJobs";
-
-/** Assessments in progress, and what happened to the recent ones. The list is
- * the server's, so it is the same for every analyst and after a restart. */
-function JobsPanel({
-  jobs,
-  onOpen,
-  onCancel,
-}: {
-  jobs: Job[];
-  onOpen: (area: string) => void;
-  onCancel: (job: Job) => void;
-}) {
-  // re-render once a second while something runs, for the elapsed time
-  const [now, setNow] = useState(() => Date.now() / 1000);
-  const anyActive = jobs.some(jobActive);
-  useEffect(() => {
-    if (!anyActive) return;
-    const t = window.setInterval(() => setNow(Date.now() / 1000), 1000);
-    return () => window.clearInterval(t);
-  }, [anyActive]);
-  // dismissed cards stay dismissed in this browser (the screen remounts per area)
-  const [dismissed, setDismissed] = useState<Set<string>>(() => {
-    try {
-      return new Set(JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? "[]") as string[]);
-    } catch {
-      return new Set();
-    }
-  });
-  const dismiss = (id: string) =>
-    setDismissed((d) => {
-      const next = new Set(d).add(id);
-      try {
-        localStorage.setItem(DISMISSED_KEY, JSON.stringify([...next].slice(-100)));
-      } catch {
-        /* private window: dismissed until the next reload */
-      }
-      return next;
-    });
-  // what is running first, then the queue in the order it will run, then
-  // what stopped, most recent first
-  const rank = (j: Job) => (j.status === "running" ? 0 : j.status === "queued" ? 1 : 2);
-  const shown = jobs
-    .filter(
-      (j) =>
-        jobActive(j) ||
-        (!dismissed.has(j.id) &&
-          j.status !== "done" &&
-          // a failure stays until dismissed (for a day); a cancellation was
-          // someone's own choice and only needs to be seen briefly
-          now - (j.finished ?? j.created) <
-            (j.status === "cancelled" ? CANCELLED_SHOWN_FOR_S : JOB_SHOWN_FOR_S)),
-    )
-    .sort(
-      (a, b) =>
-        rank(a) - rank(b) ||
-        (jobActive(a) ? a.created - b.created : (b.finished ?? 0) - (a.finished ?? 0)),
-    );
-  if (shown.length === 0) return null;
-  return (
-    <section className="border-b border-line p-3" aria-label="Assessments in progress">
-      <div className="label mb-2">In progress</div>
-      <ul className="space-y-2">
-        {shown.map((j) => (
-          <li key={j.id}>
-            <JobCard job={j} now={now} onOpen={onOpen} onCancel={onCancel} onDismiss={() => dismiss(j.id)} />
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function JobCard({
-  job,
-  now,
-  onOpen,
-  onCancel,
-  onDismiss,
-}: {
-  job: Job;
-  now: number;
-  onOpen: (area: string) => void;
-  onCancel: (job: Job) => void;
-  onDismiss: () => void;
-}) {
-  // a re-run reuses the imagery already on disk
-  const steps = job.kind === "reassess" ? STEPS.slice(2) : STEPS;
-  const cur = steps.indexOf(job.step);
-  const done = job.status === "done";
-  const active = jobActive(job);
-  const stopped = !active && !done;
-  const frac = done ? 1 : cur < 0 ? 0 : (cur + (job.status === "running" ? 0.5 : 0)) / steps.length;
-  return (
-    <div className="rounded border border-line bg-canvas p-2.5 text-[13px]">
-      <div className="flex items-center gap-2">
-        {active ? <Spinner className="text-accent" /> : <Icon name={stopped ? "alert" : "check"} className={`h-3.5 w-3.5 ${stopped ? "text-st-bad" : "text-st-ok"}`} />}
-        <span className="flex-1 truncate font-semibold text-ink">{job.name}</span>
-        {job.status === "running" && job.started != null && (
-          <span className="tnum font-mono text-xs text-ink-faint">{fmtDuration(now - job.started)}</span>
-        )}
-      </div>
-      <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-surface-2">
-        <div
-          className={`h-full rounded-full transition-[width] duration-500 ${stopped ? "bg-st-bad" : "bg-accent"}`}
-          style={{ width: `${Math.max(4, frac * 100)}%` }}
-        />
-      </div>
-      <div className="mt-1.5 text-xs text-ink-dim" role="status">
-        {job.kind === "reassess" && "Run again · "}
-        {job.status === "running" && cur >= 0 ? `${cur + 1} of ${steps.length}: ${steps[cur]}` : JOB_STATUS[job.status]}
-        {job.post_source && ` · ${POST_SOURCE_LABEL[job.post_source]?.split(" (")[0] ?? job.post_source}`}
-        {stopped && job.finished != null && ` · ${ago(job.finished)}`}
-      </div>
-      {(job.status === "failed" || job.status === "lost") && job.error && (
-        <p className="mt-1.5 text-xs text-st-bad">{job.error}</p>
-      )}
-      {job.warnings && job.warnings.length > 0 && (
-        <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-xs text-ink-dim">
-          {job.warnings.map((w) => (
-            <li key={w}>{w}</li>
-          ))}
-        </ul>
-      )}
-      <div className="mt-2 flex gap-1.5">
-        {active && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              if (
-                job.status === "queued" ||
-                window.confirm(`Stop the assessment "${job.name}"? What it has fetched so far is discarded.`)
-              )
-                onCancel(job);
-            }}
-          >
-            Cancel
-          </Button>
-        )}
-        {done && (
-          <Button size="sm" onClick={() => onOpen(job.area)}>
-            Open
-          </Button>
-        )}
-        {stopped && (
-          <Button size="sm" variant="ghost" onClick={onDismiss}>
-            Dismiss
-          </Button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function AreaList({
-  areas,
-  err,
-  areaId,
-  onPick,
-  framed,
-  onFrame,
-}: {
-  areas: OpsAreaSummary[] | null;
-  err: string | null;
-  areaId: string | null;
-  onPick: (id: string) => void;
-  /** the event the overview map is framed on */
-  framed: string | null;
-  onFrame: (eventId: string) => void;
-}) {
-  const [q, setQ] = useState("");
-  const off = useOffline();
-  const noNew = off?.offline ? offlineReason(off, /assess/i) : null;
-  const groups = useMemo(() => {
-    const ql = q.trim().toLowerCase();
-    const m = new Map<string, { id: string; name: string; decl: string[]; rows: OpsAreaSummary[] }>();
-    for (const a of areas ?? []) {
-      const hay = `${areaTitle(a.id, a.aoi.name)} ${a.aoi.county ?? ""}`.toLowerCase();
-      if (ql && !hay.includes(ql)) continue;
-      const k = a.event?.id ?? "event";
-      if (!m.has(k)) m.set(k, { id: k, name: a.event?.name ?? "Event", decl: a.event?.declarations ?? [], rows: [] });
-      m.get(k)!.rows.push(a);
-    }
-    for (const g of m.values()) g.rows.sort((a, b) => sevOf(b) - sevOf(a));
-    const nc = (g: { decl: string[] }) => Number(g.decl.some((d) => d.endsWith("-NC")));
-    return [...m.values()].sort((a, b) => nc(b) - nc(a));
-  }, [areas, q]);
-  if (err && !areas)
-    return (
-      <div className="p-3">
-        <Empty icon="alert" title="Assessment service unreachable">
-          {err}
-        </Empty>
-      </div>
-    );
-  if (!areas)
-    return (
-      <div className="space-y-2 p-3">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="skel h-16" />
-        ))}
-      </div>
-    );
-  if (areas.length === 0)
-    return (
-      <div className="p-3">
-        <Empty icon="map" title="No assessments yet">
-          {noNew ?? (
-            <>
-              Start one with <b className="text-ink">New assessment</b>, or press <Kbd>N</Kbd>.
-            </>
-          )}
-        </Empty>
-      </div>
-    );
-  return (
-    <div className="pb-3">
-      {areas.length > 5 && (
-        <div className="relative px-3 pt-3">
-          <Icon name="search" className="pointer-events-none absolute left-5 top-[19px] h-3.5 w-3.5 text-ink-faint" />
-          <input
-            className="field pl-7"
-            placeholder="Find an area or county"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            aria-label="Find an area"
-          />
-        </div>
-      )}
-      {groups.map((g) => (
-        <section key={g.name} className="mt-3">
-          <button
-            className="flex w-full items-baseline justify-between gap-2 px-3 pb-1 text-left hover:text-ink"
-            onClick={() => onFrame(g.id)}
-            title={`Show ${g.name} (${g.decl.join(", ")}) on the map`}
-            aria-pressed={framed === g.id}
-          >
-            <span className={`truncate text-xs font-semibold ${framed === g.id ? "text-accent" : "text-ink-dim"}`}>
-              {plainEvent(g.name)}
-            </span>
-          </button>
-          <ul>
-            {g.rows.map((a) => {
-              const [lo, hi] = sevRange(a);
-              const on = a.id === areaId;
-              return (
-                <li key={a.id}>
-                  <button
-                    onClick={() => onPick(a.id)}
-                    aria-current={on ? "true" : undefined}
-                    className={`w-full px-3 py-1.5 text-left ${
-                      on ? "bg-accent-soft shadow-[inset_0_0_0_1px_rgb(var(--accent)/0.35)]" : "hover:bg-surface-2"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">{areaTitle(a.id, a.aoi.name)}</span>
-                      <span
-                        className="tnum shrink-0 font-mono text-xs text-ink-dim"
-                        title={`About ${Math.round(sevOf(a)).toLocaleString()} expected at Major or Destroyed (80% range ${lo}-${hi})`}
-                      >
-                        ~{Math.round(sevOf(a)).toLocaleString()}
-                      </span>
-                    </div>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
-      {groups.length === 0 && <p className="px-3 pt-3 text-[13px] text-ink-dim">No area matches “{q}”.</p>}
-    </div>
-  );
-}
-
-// --------------------------------------------------------------------------- //
-// inspector: overview (no area open)
-// --------------------------------------------------------------------------- //
-function Overview({
-  areas,
-  err,
-  eventId,
-  onEvent,
-  onOpen,
-  onNew,
-  jobs,
-  onCancelJob,
-  onAssess,
-}: {
-  areas: OpsAreaSummary[] | null;
-  err: string | null;
-  /** the event the map is framed on: totals never mix events */
-  eventId: string | null;
-  onEvent: (id: string) => void;
-  onOpen: (id: string) => void;
-  onNew: () => void;
-  jobs: Job[];
-  onCancelJob: (job: Job) => void;
-  onAssess: (p: AssessPrefill) => void;
-}) {
-  const rows = useMemo(
-    () =>
-      (areas ?? [])
-        .filter((a) => !eventId || (a.event?.id ?? "event") === eventId)
-        .sort((a, b) => sevOf(b) - sevOf(a)),
-    [areas, eventId],
-  );
-  const events = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const a of areas ?? []) m.set(a.event?.id ?? "event", a.event?.name ?? "Event");
-    return [...m.entries()];
-  }, [areas]);
-  const ev = rows[0]?.event;
-  const off = useOffline();
-  const noNew = off?.offline ? offlineReason(off, /assess/i) : null;
-  const total = useMemo(() => {
-    const t: Record<FemaClass, number> = { no_damage: 0, affected: 0, minor: 0, major: 0, destroyed: 0 };
-    let review = 0;
-    for (const a of rows) {
-      for (const c of FEMA) t[c] += a.expected_counts[c] ?? 0;
-      review += a.n_needs_review;
-    }
-    return { t, review };
-  }, [rows]);
-  return (
-    <div className="p-4 md:min-h-0 md:flex-1 md:overflow-y-auto">
-      {events.length > 1 && <h1 className="sr-only">Assessments: {plainEvent(ev?.name ?? "")}</h1>}
-      <div className="flex items-start gap-3">
-        {events.length > 1 ? (
-          <select
-            aria-label="Event"
-            className="title-display min-w-0 flex-1 cursor-pointer truncate bg-transparent text-[20px] leading-tight text-ink outline-none"
-            value={eventId ?? ""}
-            onChange={(e) => onEvent(e.target.value)}
-          >
-            {events.map(([id, name]) => (
-              <option key={id} value={id}>
-                {plainEvent(name)}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <h1 className="title-display min-w-0 flex-1 text-[20px] leading-tight">{plainEvent(ev?.name ?? "Assess")}</h1>
-        )}
-        <Button
-          variant="primary"
-          size="sm"
-          icon={<Icon name="plus" className="h-3.5 w-3.5" />}
-          onClick={onNew}
-          disabled={!API_URL || !!noNew}
-          title={noNew ?? "New assessment (N)"}
-        >
-          New
-        </Button>
-      </div>
-
-      <JobsPanel jobs={jobs} onOpen={onOpen} onCancel={onCancelJob} />
-
-      {err && !areas && (
-        <div className="mt-4">
-          <Empty icon="alert" title="Assessment service unreachable">
-            {err}
-          </Empty>
-        </div>
-      )}
-      {!areas && !err && <div className="skel mt-4 h-24" />}
-      {areas && rows.length === 0 && !err && (
-        <p className="mt-3 text-[13px] text-ink-dim">Nothing assessed yet. Click New, then the map.</p>
-      )}
-
-      {rows.length > 0 && (
-        <>
-          <div
-            className="mt-4 grid grid-cols-2 gap-4"
-            title="Estimates: verify on the ground."
-          >
-            <Figure big label="Major or Destroyed" value={`~${n0(total.t.major + total.t.destroyed)}`} />
-            <Figure big label="To review" value={n0(total.review)} />
-            <div className="col-span-2">
-              <DamageStrip counts={total.t} height={8} />
-            </div>
-          </div>
-
-          <ul className="mt-5 divide-y divide-line border-t border-line">
-            {rows.map((a) => (
-              <li key={a.id}>
-                <button
-                  className="flex w-full items-center gap-3 py-2 text-left hover:bg-surface-2"
-                  onClick={() => onOpen(a.id)}
-                >
-                  <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-ink">{areaTitle(a.id, a.aoi.name)}</span>
-                  <span className="w-16 shrink-0">
-                    <DamageStrip counts={a.expected_counts} height={4} />
-                  </span>
-                  <span className="tnum w-12 shrink-0 text-right font-mono text-[13px] text-ink">~{Math.round(sevOf(a))}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      <RecentEvents onAssess={onAssess} />
-    </div>
-  );
-}
-
 /** The fusion step's review codes, in words. */
 function reviewWhy(code: string): string {
   if (code.startsWith("LOW_CONFIDENCE")) return "the imagery is not clear enough to be sure";
@@ -1176,112 +548,6 @@ function reviewWhy(code: string): string {
   if (code.startsWith("POSSIBLE_DAMAGE")) return "some signs of damage";
   if (code.startsWith("KEY_CHANNEL")) return "part of the usual evidence was missing";
   return code.replace(/_/g, " ").toLowerCase();
-}
-
-/** "Hurricane / Tropical Storm Helene (NC)" -> "Hurricane Helene" */
-const plainEvent = (n: string) =>
-  n
-    .replace(/\s*\([^)]*\)\s*$/, "")
-    .replace(/^Hurricane \/ Tropical Storm /, "Hurricane ")
-    .replace(/^Wildfires and Straight-Line Winds$/, "Los Angeles wildfires, 2025");
-
-/** What might need assessing now: NWS storm reports, FEMA declarations, NOAA
- * imagery flights and news, from GET /ops/suggestions. Refreshes every 10 min. */
-function RecentEvents({ onAssess }: { onAssess: (p: AssessPrefill) => void }) {
-  const [d, setD] = useState<Suggestions | null>(null);
-  const [err, setErr] = useState(false);
-  useEffect(() => {
-    let live = true;
-    const pull = () =>
-      loadSuggestions()
-        .then((x) => {
-          if (!live) return;
-          setD(x);
-          setErr(false);
-          // the first fetch on a cold server is still running: ask again soon
-          if (!x.generated_utc) window.setTimeout(pull, 8000);
-        })
-        .catch(() => live && setErr(true));
-    pull();
-    const t = window.setInterval(pull, 10 * 60_000);
-    return () => {
-      live = false;
-      window.clearInterval(t);
-    };
-  }, []);
-  const rows = useMemo(() => {
-    if (!d) return [];
-    const day = (x: string) => Date.parse(x) || 0;
-    const now = Date.now();
-    const recent = (x: Suggestion, days: number) => now - day(x.declared ?? x.date) < days * 86400e3;
-    const picked = [
-      ...d.reports.filter((x) => recent(x, 21)).sort((a, b) => day(b.date) - day(a.date)).slice(0, 4),
-      ...d.declarations.filter((x) => recent(x, 120)).slice(0, 2),
-      ...d.imagery.filter((x) => recent(x, 120)).slice(0, 1),
-    ];
-    return picked.sort((a, b) => day(b.date) - day(a.date));
-  }, [d]);
-  const news = (d?.news ?? []).slice(0, 4);
-  const when = (x: string) =>
-    x ? new Date(`${x}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : "";
-  return (
-    <section className="mt-6" aria-label="Recent events">
-      <div className="flex items-baseline justify-between">
-        <h2 className="label">Recent events in North Carolina</h2>
-        {d?.generated_utc && <span className="text-xs text-ink-faint">updated {ago(d.generated_utc)}</span>}
-      </div>
-      {!d && !err && <div className="skel mt-2 h-24" />}
-      {err && !d && <p className="mt-2 text-xs text-ink-faint">Recent events are unavailable right now.</p>}
-      {d && !d.generated_utc && <p className="mt-2 text-xs text-ink-faint">Checking storm reports, declarations and news…</p>}
-      {d?.generated_utc && rows.length === 0 && (
-        <p className="mt-2 text-xs text-ink-faint">No damage reports, declarations or new imagery in the last three weeks.</p>
-      )}
-      <ul className="mt-1.5 divide-y divide-line">
-        {rows.map((x) => (
-          <li key={`${x.kind}-${x.title}-${x.date}`} className="flex items-start gap-2.5 py-2">
-            <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: HAZARD_DOT[x.hazard] ?? HAZARD_DOT.other }} aria-hidden />
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] font-semibold text-ink" title={x.remark || x.title}>
-                {x.title}
-              </div>
-              <div className="truncate text-xs text-ink-faint">
-                {when(x.date)} · {x.detail}
-              </div>
-            </div>
-            <Button size="sm" onClick={() => onAssess(prefillFrom(x, d?.imagery ?? []))}>
-              Assess
-            </Button>
-          </li>
-        ))}
-      </ul>
-      {news.length > 0 && (
-        <>
-          <h3 className="label mt-4">In the news</h3>
-          <ul className="mt-1.5 space-y-2">
-            {news.map((x) => (
-              <li key={x.url} className="flex items-start gap-2.5">
-                <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: HAZARD_DOT[x.hazard] ?? HAZARD_DOT.other }} aria-hidden />
-                <div className="min-w-0 flex-1 text-[13px] leading-snug">
-                  <a href={x.url} target="_blank" rel="noreferrer noopener" className="text-ink hover:text-accent hover:underline">
-                    {x.title}
-                  </a>
-                  <div className="text-xs text-ink-faint">
-                    {x.outlet} · {when(x.date)}
-                  </div>
-                </div>
-                <button
-                  className="-my-1.5 shrink-0 px-1.5 py-2.5 text-xs font-medium text-accent hover:underline"
-                  onClick={() => onAssess(prefillFrom(x, d?.imagery ?? []))}
-                >
-                  Assess
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </section>
-  );
 }
 
 // --------------------------------------------------------------------------- //
@@ -1356,6 +622,9 @@ function AreaInspector({
   return (
     <div className="flex flex-col md:min-h-0 md:flex-1">
       <header className="shrink-0 px-4 pt-3">
+        <a href="#/" className="-ml-1 mb-1 inline-flex items-center gap-1 rounded px-1 py-1 text-[13px] text-ink-dim hover:text-ink">
+          <Icon name="arrowLeft" className="h-3.5 w-3.5" /> North Carolina now
+        </a>
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <h1 className="title-display truncate text-[24px]">{areaTitle(areaId, p.aoi.name)}</h1>
@@ -1440,20 +709,37 @@ function AreaInspector({
         <Tabs
           className="mt-3 -mx-4 px-2"
           label="Area details"
-          value={tab}
+          value={tab === "review" ? "review" : "overview"}
           onChange={onTab}
           items={[
-            { id: "overview", label: "Overview" },
+            { id: "overview", label: "Summary" },
             { id: "review", label: "Review", count: queue.length },
-            { id: "respond", label: "Respond" },
-            { id: "people", label: "People" },
-            { id: "brief", label: "Brief" },
           ]}
         />
       </header>
       <div className="px-4 pb-6 md:min-h-0 md:flex-1 md:overflow-y-auto" role="tabpanel">
-        {tab === "overview" && (
-          <AreaOverview fc={fc} queue={queue} onReview={() => onTab("review")} checks={<VerdictLine key={`v-${reload}`} area={areaId} onOpen={() => onTab("checks")} />} />
+        {tab !== "review" && (
+          <>
+            <AreaOverview
+              fc={fc}
+              queue={queue}
+              onReview={() => onTab("review")}
+              checks={<VerdictLine key={`v-${reload}`} area={areaId} onOpen={() => onTab("checks")} />}
+            />
+            <Section id="respond" title="Response plan" tab={tab} onTab={onTab}>
+              <Respond key={`respond-${reload}`} areaId={areaId} onFocus={onFocus} />
+            </Section>
+            <Section id="people" title="People and needs" tab={tab} onTab={onTab}>
+              <ImpactPanel key={`people-${reload}`} areaId={areaId} />
+            </Section>
+            <Section id="checks" title="Checks on this assessment" tab={tab} onTab={onTab}>
+              <ChecksPanel key={`checks-${reload}`} area={areaId} />
+              {hasChecks && <div className="mt-6"><References key={`refs-${reload}`} areaId={areaId} /></div>}
+              <div className="mt-2">
+                <FemaPanel key={`fema-${reload}`} areaId={areaId} />
+              </div>
+            </Section>
+          </>
         )}
         {tab === "review" &&
           (sel ? (
@@ -1472,23 +758,35 @@ function AreaInspector({
           ) : (
             <ReviewList queue={queue} labeledCount={Object.keys(labels).length} onPick={onSelect} />
           ))}
-        {tab === "brief" && <SitBrief key={`brief-${reload}`} area={areaId} />}
-        {tab === "respond" && <Respond key={`respond-${reload}`} areaId={areaId} onFocus={onFocus} />}
-        {tab === "people" && <ImpactPanel key={`people-${reload}`} areaId={areaId} />}
-        {tab === "checks" && (
-          <>
-            <Button className="mt-3" size="sm" variant="ghost" icon={<Icon name="arrowLeft" className="h-3.5 w-3.5" />} onClick={() => onTab("overview")}>
-              Overview
-            </Button>
-            <ChecksPanel key={`checks-${reload}`} area={areaId} />
-            {hasChecks && <div className="mt-6"><References key={`refs-${reload}`} areaId={areaId} /></div>}
-            <div className="mt-2">
-              <FemaPanel key={`fema-${reload}`} areaId={areaId} />
-            </div>
-          </>
-        )}
       </div>
     </div>
+  );
+}
+
+/** One part of the summary. One is open at a time: the response plan draws its
+ * own marks on the map, so they come and go with it. */
+function Section({ id, title, tab, onTab, children }: { id: Tab; title: string; tab: Tab; onTab: (t: Tab) => void; children: ReactNode }) {
+  const open = tab === id;
+  const head = useRef<HTMLButtonElement>(null);
+  // opened from a link or from higher up: bring it to the top
+  useEffect(() => {
+    if (open) head.current?.scrollIntoView({ block: "start" });
+  }, [open]);
+  return (
+    <section className="border-b border-line">
+      <h2>
+        <button
+          ref={head}
+          className="flex w-full items-center gap-2 py-3 text-left text-sm font-semibold text-ink"
+          aria-expanded={open}
+          onClick={() => onTab(open ? "overview" : id)}
+        >
+          <Icon name="chevron" className={`h-3.5 w-3.5 text-ink-faint ${open ? "rotate-90" : ""}`} />
+          {title}
+        </button>
+      </h2>
+      {open && <div className="pb-4">{children}</div>}
+    </section>
   );
 }
 
@@ -2330,7 +1628,6 @@ function OpsMap({
   afterLabel,
   resp,
   focus,
-  fitEvent,
   view3d,
   terrain,
   alphaearth,
@@ -2339,8 +1636,6 @@ function OpsMap({
   terrain: boolean;
   /** AlphaEarth change overlay (area-level triage), null when off */
   alphaearth?: AlphaEarthLayerData | null;
-  /** the event whose areas the overview frames */
-  fitEvent: string | null;
   resp: ResponseLayers | null;
   focus: { ll: [number, number]; n: number } | null;
   fc: OpsCollection | null;
@@ -2509,77 +1804,68 @@ function OpsMap({
     };
   }, [ready, mapRef, styleEpoch, ground]);
 
-  // Overview: one marker per assessed area. They are real buttons (keyboard
-  // and screen-reader reachable), sized-in-place HTML rather than canvas marks.
+  // Other assessed places: the same quiet ring as on the state map, named once
+  // there is room. Real buttons, so a keyboard can reach them.
   const located = useMemo(
     () =>
       (areas ?? []).flatMap((a) => {
+        if (a.id === areaId) return []; // the one on screen
         const c =
           a.aoi.center ??
           (a.bbox ? ([(a.bbox[0] + a.bbox[2]) / 2, (a.bbox[1] + a.bbox[3]) / 2] as [number, number]) : null);
         return c ? [{ a, c }] : [];
       }),
-    [areas],
+    [areas, areaId],
   );
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || located.length === 0) return;
-    const maxSev = Math.max(1, ...located.map(({ a }) => sevOf(a)));
+    const names: HTMLElement[] = [];
     const markers = located.map(({ a, c }) => {
-      const sev = Math.round(sevOf(a));
       const el = document.createElement("button");
       el.type = "button";
-      el.className =
-        "group flex items-center gap-1.5 rounded border border-line-strong bg-surface py-1 pl-1.5 pr-2 text-[12px] font-semibold text-ink shadow-1 hover:border-accent focus-visible:border-accent";
-      el.setAttribute(
-        "aria-label",
-        `Open ${areaTitle(a.id, a.aoi.name)}: about ${sev} structures at Major or Destroyed, ${a.n_needs_review} to review`,
-      );
-      // the dot grows with the expected count at Major or Destroyed
-      const dot = document.createElement("span");
-      const r = 6 + 8 * Math.sqrt(sevOf(a) / maxSev);
-      dot.className = "shrink-0 rounded-full ring-2 ring-surface";
-      dot.style.width = dot.style.height = `${r}px`;
-      dot.style.background = FEMA_HEX.major;
+      el.className = "group flex items-center gap-1.5 rounded text-[13px] font-semibold text-ink";
+      el.setAttribute("aria-label", `Open ${areaTitle(a.id, a.aoi.name)}`);
+      el.title = areaTitle(a.id, a.aoi.name);
+      const ring = document.createElement("span");
+      ring.className = "h-3 w-3 shrink-0 rounded-full border-2 border-ink bg-surface group-hover:border-accent";
       const name = document.createElement("span");
       name.textContent = areaTitle(a.id, a.aoi.name);
-      const n = document.createElement("span");
-      n.className = "tnum font-mono text-xs font-normal text-ink-dim";
-      n.textContent = `~${sev}`;
-      n.title = "Expected structures at Major or Destroyed";
-      el.append(dot, name, n);
+      name.className = "rounded bg-surface/85 px-1";
+      names.push(name);
+      el.append(ring, name);
       // while a centre is being picked, a click on a marker must reach the map
       if (picking) el.style.pointerEvents = "none";
       el.addEventListener("click", (e) => {
         e.stopPropagation();
         onOpenArea(a.id);
       });
-      return new Marker({ element: el, anchor: "left", offset: [-9, 0] }).setLngLat(c).addTo(map);
+      return new Marker({ element: el, anchor: "left", offset: [-6, 0] }).setLngLat(c).addTo(map);
     });
-    return () => markers.forEach((m) => m.remove());
+    const room = () => {
+      const show = map.getZoom() >= 8.6;
+      names.forEach((n) => (n.hidden = !show));
+    };
+    room();
+    map.on("zoom", room);
+    return () => {
+      markers.forEach((m) => m.remove());
+      try {
+        map.off("zoom", room);
+      } catch {
+        /* map torn down */
+      }
+    };
   }, [ready, mapRef, located, onOpenArea, picking]);
 
-  // the overview frames one event's areas (the most recent by default, or the
-  // one picked in the rail), not every area on the continent at once
-  const fitted = useRef<string | null>(null);
+  // a new assessment starts from the whole state
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map || !fitEvent || fitted.current === fitEvent) return;
-    const pts = located.filter(({ a }) => a.event?.id === fitEvent).map((x) => x.c);
-    if (!pts.length) return;
-    const first = fitted.current === null;
-    fitted.current = fitEvent;
-    if (focus || preview) return; // a place is already being looked at: stay there
-    const lons = pts.map((c) => c[0]);
-    const lats = pts.map((c) => c[1]);
-    map.fitBounds(
-      [
-        [Math.min(...lons), Math.min(...lats)],
-        [Math.max(...lons), Math.max(...lats)],
-      ],
-      { padding: { top: 70, bottom: 70, left: 70, right: 150 }, duration: first ? 0 : 600, maxZoom: 12 },
-    );
-  }, [ready, mapRef, located, fitEvent, focus, preview]);
+    if (!ready || !map || areaId || preview) return;
+    map.fitBounds(NC_BBOX, { padding: 24, duration: 0 });
+    // once, when the map is ready
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, mapRef]);
 
   // a typed or picked centre that is off screen (or a dot at state zoom) is
   // brought into view, once per location
@@ -3028,7 +2314,7 @@ function NewAssessment({
 }) {
   const [events, setEvents] = useState<OpsEvent[] | null>(null);
   const [type, setType] = useState<EventTypeId | "">(prefill?.type ?? "");
-  const [event, setEvent] = useState(prefill ? NEW_EVENT : "");
+  const [event, setEvent] = useState(prefill?.name ? NEW_EVENT : "");
   const [evName, setEvName] = useState(prefill?.name ?? "");
   const [evDate, setEvDate] = useState(prefill?.date ?? "");
   const [evEri, setEvEri] = useState(prefill?.eri_prefix ?? "");
@@ -3080,55 +2366,59 @@ function NewAssessment({
     [events, typeDef],
   );
   const newOk = event !== NEW_EVENT || (evName.trim().length >= 3 && /^\d{4}-\d{2}-\d{2}$/.test(evDate));
-  const ensureEvent = async (): Promise<string> => {
+  /** the saved event these details already belong to, if there is one */
+  const known = (): string | null => {
     if (event !== NEW_EVENT) return event;
+    const byNumber = evDr && (events ?? []).find((e) => e.declarations.some((d) => /^(DR|EM|FM)-/.test(d) && d.split("-")[1] === String(evDr)));
+    return byNumber ? byNumber.id : ((events ?? []).find((e) => e.id === slugId)?.id ?? null);
+  };
+  const slug = evName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 31);
+  const slugId = `${slug}-${evDate.slice(0, 7)}`.replace(/^-/, "");
+  const save = async (): Promise<string> => {
     if (evDr) {
-      const known = (events ?? []).find((e) => e.declarations.some((d) => d.startsWith(`DR-${evDr}-`) || d.startsWith(`EM-${evDr}-`)));
-      if (known) {
-        setEvent(known.id);
-        return known.id;
-      }
       const r = await eventFromFema(evDr, true);
-      const id = r.event?.id ?? r.draft.event_id;
-      reloadEvents(id);
-      return id;
-    }
-    const slug = evName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 31);
-    const id = `${slug}-${evDate.slice(0, 7)}`.replace(/^-/, "");
-    const existing = (events ?? []).find((e) => e.id === id);
-    if (existing) {
-      setEvent(id);
-      return id;
+      return r.event?.id ?? r.draft.event_id;
     }
     const ev = await createEvent({
-      id,
+      id: slugId,
       name: evName.trim(),
       incident_begin: evDate,
       disaster_numbers: [],
       eri_prefix: evEri.trim() || undefined,
       hazards: typeDef ? [...typeDef.hazards] : [],
     });
-    reloadEvents(ev.id);
     return ev.id;
   };
 
-  // photos are checked first, so a run never starts where there is nothing to read
+  // photos are checked first, so a run never starts where there is nothing to
+  // read, and an event nobody can assess is never saved
   const run = async () => {
     setBusy(true);
     setCov(null);
     try {
-      const id = await ensureEvent();
-      const c = await checkCoverageFull(id, lo, la);
+      let id = known();
+      const c = id
+        ? await checkCoverageFull(id, lo, la)
+        : await checkCoverageNew({
+            lon: lo,
+            lat: la,
+            disaster_number: evDr,
+            name: evName.trim(),
+            incident_begin: evDate,
+            eri_prefix: evEri.trim() || undefined,
+            hazards: typeDef ? [...typeDef.hazards] : [],
+          });
       if (!c.covered) {
         setCov(/post-event imagery/i.test(c.reason ?? "")
             ? "No photos from after the event cover this spot yet."
             : (c.reason ?? "No photos cover this spot."));
         return;
       }
+      id ??= await save();
       onSubmitted(await submitAssessment({ event: id, name: name.trim(), lon: lo, lat: la, half_m: half }));
     } catch (e) {
       const m = (e as Error).message;
-      if (/40[13]/.test(m)) setCov("This needs an access key. Set it with the key in the top bar.");
+      if (/40[13]/.test(m)) setCov("This needs an access key. Add it in the menu, top right.");
       else toast.error(m);
     } finally {
       setBusy(false);

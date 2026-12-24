@@ -89,7 +89,8 @@ export const HAZARD_DOT: Record<string, string> = {
 
 /** What a suggestion fills in when "Assess" is pressed. */
 export interface AssessPrefill {
-  type: EventTypeId;
+  /** left out when only the place is known */
+  type?: EventTypeId;
   name: string;
   place: string;
   date: string;
@@ -130,4 +131,31 @@ export function prefillFrom(s: Suggestion, imagery: Suggestion[]): AssessPrefill
     lat: s.lat,
     eri_prefix: flightFor(date, imagery),
   };
+}
+
+// --- opening the form ------------------------------------------------------ //
+let pending: AssessPrefill | null = null;
+let opened = 0;
+/** what the open form starts from, and a number that changes with each request */
+export const pendingAssess = () => ({ p: pending, n: opened });
+/** Open the new-assessment form, filled in with what is already known. */
+export function startAssess(p: AssessPrefill | null = null) {
+  pending = p;
+  opened += 1;
+  window.location.hash = "#/new";
+}
+
+/** The home page hands over a storm someone pressed there. */
+export function assessFromHomePage(): boolean {
+  try {
+    const raw = sessionStorage.getItem("ncr:assess");
+    if (!raw) return false;
+    sessionStorage.removeItem("ncr:assess");
+    const x = JSON.parse(raw) as Suggestion;
+    if (typeof x?.title !== "string" || typeof x?.hazard !== "string") return false;
+    startAssess(prefillFrom(x, []));
+    return true;
+  } catch {
+    return false; // private window, or something else wrote there
+  }
 }

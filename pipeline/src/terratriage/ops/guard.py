@@ -221,6 +221,8 @@ def limit_for(method: str, path: str) -> tuple[str, int]:
         return "upstream", UPSTREAM_PER_MIN
     if path.endswith((".zip", "/brief.html")):
         return "heavy", HEAVY_PER_MIN
+    if path.startswith("/ops/disasters/"):   # one parquet read, sometimes one outside call
+        return "lookup", LOOKUP_PER_MIN
     if path == "/ops/geocode":            # one outside lookup per request
         return "lookup", LOOKUP_PER_MIN
     if path.startswith("/ops/corpus/"):   # parquet reads: kept off the cheap read bucket

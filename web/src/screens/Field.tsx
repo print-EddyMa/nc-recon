@@ -88,7 +88,7 @@ export default function Field() {
     return (
       <div className="mx-auto max-w-lg p-4">
         <Empty icon="key" title="Sign in to file field reports">
-          Ask your county admin for your own NC Recon key, then paste it with the key button at the top right.
+          Ask your county admin for your own NC Recon key, then paste it under Access key in the menu, top right.
         </Empty>
       </div>
     );
@@ -583,7 +583,7 @@ function Reports({ me }: { me: Me }) {
         />
       </div>
       {!me.keyed && !!rows?.length && (
-        <p className="mt-3 text-xs text-ink-faint">Photos, notes and confirming a report need a county key (the key at the top right).</p>
+        <p className="mt-3 text-xs text-ink-faint">Photos, notes and confirming a report need a county key (Access key, in the menu).</p>
       )}
       {err && <p className="mt-3 text-sm text-st-bad">{err}</p>}
       {rows === null && !err && <div className="skel mt-3 h-24" />}

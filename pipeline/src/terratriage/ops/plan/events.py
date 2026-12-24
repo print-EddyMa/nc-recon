@@ -348,6 +348,34 @@ def remove_ops_area(area_id: str) -> bool:
     return True
 
 
+def _provisional_spec(name: str, incident_begin: str, state: str, hazards: list[str] | None, eri_prefix: str | None,
+                      post_sources: list[str] | None, pre_days, post_days, disaster_numbers: list[int] | None,
+                      maxar_event: str | None) -> dict[str, Any]:
+    spec: dict[str, Any] = {"name": name, "state": state, "hazards": hazards or [],
+                            "windows": {"pre_days": list(pre_days), "post_days": list(post_days)},
+                            "post_sources": post_sources or ["eri", "maxar"]}
+    if disaster_numbers:
+        spec["disaster_numbers"] = [int(n) for n in disaster_numbers]
+    else:
+        spec["incident_begin"] = incident_begin
+    if eri_prefix:
+        spec["eri_prefix"] = eri_prefix
+    if maxar_event:
+        spec["maxar_event"] = maxar_event
+    return spec
+
+
+def unregistered_event(name: str, incident_begin: str, *, state: str = "NC", hazards: list[str] | None = None,
+                       eri_prefix: str | None = None, post_sources: list[str] | None = None, pre_days=(-1500, -1),
+                       post_days=(0, 120), disaster_numbers: list[int] | None = None,
+                       maxar_event: str | None = None) -> Event:
+    """The event those details would make, kept out of the registry: enough to
+    ask whether photos exist before anything is saved."""
+    spec = _provisional_spec(name, incident_begin, state, hazards, eri_prefix, post_sources, pre_days, post_days,
+                             disaster_numbers, maxar_event)
+    return build_event("unregistered", spec, [fetch_declaration(int(n)) for n in (disaster_numbers or [])])
+
+
 def add_provisional_event(event_id: str, name: str, incident_begin: str, *, state: str = "NC",
                           hazards: list[str] | None = None, eri_prefix: str | None = None,
                           post_sources: list[str] | None = None, pre_days=(-1500, -1),
@@ -363,17 +391,8 @@ def add_provisional_event(event_id: str, name: str, incident_begin: str, *, stat
         reg = _read_yaml(path)
         if event_id in (reg.get("events") or {}) or event_id in (_read_yaml(_config_path()).get("events") or {}):
             raise ValueError(f"event {event_id} already exists")
-        spec: dict[str, Any] = {"name": name, "state": state, "hazards": hazards or [],
-                                "windows": {"pre_days": list(pre_days), "post_days": list(post_days)},
-                                "post_sources": post_sources or ["eri", "maxar"]}
-        if disaster_numbers:
-            spec["disaster_numbers"] = [int(n) for n in disaster_numbers]
-        else:
-            spec["incident_begin"] = incident_begin
-        if eri_prefix:
-            spec["eri_prefix"] = eri_prefix
-        if maxar_event:
-            spec["maxar_event"] = maxar_event
+        spec = _provisional_spec(name, incident_begin, state, hazards, eri_prefix, post_sources, pre_days, post_days,
+                                 disaster_numbers, maxar_event)
         build_event(event_id, spec, [fetch_declaration(int(n)) for n in (disaster_numbers or [])])
         reg.setdefault("events", {})[event_id] = spec
         tmp = path + ".tmp"

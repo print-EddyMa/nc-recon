@@ -140,6 +140,7 @@ def declarations(state: str = "NC", days: int = 730) -> list[dict[str, Any]]:
         kind = e.get("declarationType") or "DR"
         out.append({
             "kind": "declaration", "disaster_number": n, "declaration_type": kind,
+            "incident": e.get("incidentType") or "",
             "hazard": (INCIDENT_HAZARDS.get(e.get("incidentType") or "") or ["other"])[0],
             "hazards": INCIDENT_HAZARDS.get(e.get("incidentType") or "", []),
             "title": (e.get("declarationTitle") or "").title(),

@@ -76,14 +76,14 @@ export default function County({ startFips }: { startFips?: string }) {
     return (
       <div className="mx-auto max-w-lg p-4">
         <Empty icon="key" title="Sign in to see county records">
-          Paste your NC Recon key with the key button at the top right.
+          Paste your NC Recon key under Access key in the menu, top right.
         </Empty>
       </div>
     );
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-4xl px-4 pb-10 pt-3">
-        <h1 className="title-display text-[20px] text-ink">County</h1>
+        <h1 className="title-display text-[20px] text-ink">County records</h1>
         <Tabs
           className="mt-2"
           label="County"

@@ -1,9 +1,10 @@
-// The public check: "is my street OK?". Anyone can ask; the answer is banded
-// for the buildings around a place, never one home's call. A home's own record
-// comes only through a private link from a partner who verified the owner.
-import { useEffect, useState, type FormEvent } from "react";
+// The public check: "is my street OK?". One box for an address. The answer is
+// banded for the buildings around a place, never one home's call. Below it, an
+// example of the private report an owner can be sent, and what it is good for.
+import { useState } from "react";
+import { ExampleReport } from "../components/public/ExampleReport";
 import { Spinner } from "../components/ui/kit";
-import { loadOpsAreas, type OpsAreaSummary } from "../lib/ops";
+import { plainEvent } from "../lib/areas";
 import { lookup, type LookupAnswer } from "../lib/owner";
 import { HeroTitle, PublicShell } from "./public/Shell";
 
@@ -26,44 +27,29 @@ function Meter({ label, band }: { label: string; band?: (typeof BANDS)[number] }
           />
         ))}
       </div>
-      <div className="mt-1 grid grid-cols-4 text-[11px] text-ink-faint">
-        {BANDS.map((b) => (
-          <span key={b}>{b}</span>
-        ))}
-      </div>
     </div>
   );
 }
 
+const USES: [string, string][] = [
+  ["Appeal a FEMA denial", "Attach it with your own photos and ask for a new inspection."],
+  ["Back up an insurance claim", "Give your adjuster a dated before and after from an independent source."],
+  ["Keep your own record", "If your adjuster or caseworker changes, you do not start over."],
+];
+
 export default function Check() {
-  const [areas, setAreas] = useState<OpsAreaSummary[] | null>(null);
-  const [area, setArea] = useState("");
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [ans, setAns] = useState<LookupAnswer | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [link, setLink] = useState("");
-  const [linkErr, setLinkErr] = useState<string | null>(null);
 
-  useEffect(() => {
-    loadOpsAreas()
-      .then((a) => {
-        // held-out test areas never answer building-level questions
-        const open = a.filter((x) => x.aoi.role !== "TEST");
-        setAreas(open);
-        if (open.length) setArea(open[0].id);
-      })
-      .catch((e: Error) => setErr(e.message));
-  }, []);
-
-  const ask = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!area || q.trim().length < 5) return;
+  const ask = async (text: string) => {
+    if (text.trim().length < 5) return;
     setBusy(true);
     setErr(null);
     setAns(null);
     try {
-      setAns(await lookup(area, q.trim()));
+      setAns(await lookup(text.trim()));
     } catch (ex) {
       setErr((ex as Error).message);
     } finally {
@@ -71,62 +57,33 @@ export default function Check() {
     }
   };
 
-  const openLink = (e: FormEvent) => {
-    e.preventDefault();
-    const m = link.match(/#\/record\/([A-Za-z0-9_.-]+)/) ?? link.trim().match(/^([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/);
-    if (m) window.location.hash = `#/record/${m[1]}`;
-    else setLinkErr("That does not look like a record link. Copy the whole link you were sent.");
-  };
-
-  const label = (a: OpsAreaSummary) => `${a.aoi.name ?? a.id.replace(/_/g, " ")}`;
-
   return (
     <PublicShell
       current="check"
       hero={
         <>
           <HeroTitle>Is my street OK?</HeroTitle>
-          <p className="mt-5 max-w-[46ch] text-lg leading-relaxed text-ink-dim">
-            Type an address to see how the buildings around it look in imagery taken after the disaster.
-          </p>
           <form
-            onSubmit={ask}
-            className="mt-8 grid max-w-3xl gap-3 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)_auto]"
-            aria-label="Check a street"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void ask(q);
+            }}
+            className="mt-8 flex max-w-2xl flex-col gap-3 sm:flex-row"
+            role="search"
           >
-            <label className="grid min-w-0 gap-1.5">
-              <span className="text-xs text-ink-faint">Area</span>
-              <select
-                value={area}
-                onChange={(e) => setArea(e.target.value)}
-                className="field-lg"
-                disabled={!areas?.length}
-              >
-                {!areas && <option>Loading…</option>}
-                {areas?.length === 0 && <option>No areas assessed yet</option>}
-                {areas?.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {label(a)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="grid min-w-0 gap-1.5">
-              <span className="text-xs text-ink-faint">Street address</span>
-              <input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="123 Main Street"
-                autoComplete="street-address"
-                maxLength={120}
-                className="field-lg"
-              />
-            </label>
-            <div className="flex items-end">
-              <button type="submit" className="btn-pill primary w-full sm:w-auto" disabled={busy || !area || q.trim().length < 5}>
-                {busy ? <Spinner /> : null} Check
-              </button>
-            </div>
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="House number and street"
+              aria-label="Street address"
+              autoComplete="street-address"
+              enterKeyHint="search"
+              maxLength={120}
+              className="field-lg w-full min-w-0 sm:flex-1"
+            />
+            <button type="submit" className="btn-pill primary justify-center" disabled={busy || q.trim().length < 5}>
+              {busy ? <Spinner /> : null} Check
+            </button>
           </form>
           {err && (
             <p role="alert" className="mt-4 text-sm text-st-bad">
@@ -134,76 +91,72 @@ export default function Check() {
             </p>
           )}
           {ans && (
-            <section aria-live="polite" className="mt-8 max-w-3xl rounded-2xl border border-line bg-canvas p-5 sm:p-6">
-              <p className="text-[clamp(1.5rem,2.6vw,2rem)] font-medium leading-tight tracking-[-0.025em] text-ink">{ans.text}</p>
-              {ans.answer === "banded" && (
-                <div className="mt-5 grid gap-5 sm:grid-cols-2">
-                  <Meter label="Badly damaged or destroyed" band={ans.severe_band} />
-                  <Meter label="Any visible damage" band={ans.any_damage_band} />
+            <section aria-live="polite" className="mt-8 max-w-2xl border-t border-line pt-6">
+              <p className="text-[clamp(1.4rem,2.4vw,1.9rem)] font-medium leading-tight tracking-[-0.025em] text-ink">{ans.text}</p>
+              {ans.answer === "which_town" && (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {ans.towns?.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className="btn-pill"
+                      onClick={() => {
+                        const full = `${q.trim()}, ${t}`;
+                        setQ(full);
+                        void ask(full);
+                      }}
+                    >
+                      {t}
+                    </button>
+                  ))}
                 </div>
               )}
-              {ans.note && <p className="mt-4 text-sm text-ink-dim">{ans.note}</p>}
               {ans.answer === "banded" && (
-                <p className="mt-3 text-xs text-ink-faint">
-                  {ans.buildings_band} buildings within about {Math.round((ans.radius_m ?? 0) * 3.28 / 50) * 50} ft · {ans.event} · assessed{" "}
-                  {ans.assessed_utc?.slice(0, 10)}
-                </p>
+                <>
+                  <div className="mt-5 grid gap-5 sm:grid-cols-2">
+                    <Meter label="Badly damaged or destroyed" band={ans.severe_band} />
+                    <Meter label="Any visible damage" band={ans.any_damage_band} />
+                  </div>
+                  {ans.note && <p className="mt-4 text-sm text-ink-dim">{ans.note}</p>}
+                  <p className="mt-3 text-xs text-ink-faint">
+                    {[
+                      ans.place,
+                      `${ans.buildings_band} buildings within about ${Math.round(((ans.radius_m ?? 0) * 3.28) / 50) * 50} ft`,
+                      ans.event && plainEvent(ans.event),
+                      `assessed ${ans.assessed_utc?.slice(0, 10)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </>
               )}
             </section>
           )}
         </>
       }
     >
-      <div className="grid gap-10 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] md:gap-16">
-        <section aria-labelledby="own">
-          <h2 id="own" className="text-[28px] font-medium tracking-[-0.025em]">
-            Your own home
-          </h2>
-          <p className="mt-3 max-w-[52ch] text-ink-dim">
-            A county office or legal aid group can send you a private record of your home, with before and after
-            images, to use with FEMA or an insurer.
-          </p>
-          <form onSubmit={openLink} className="mt-5 flex max-w-xl gap-2">
-            <input
-              value={link}
-              onChange={(e) => {
-                setLink(e.target.value);
-                setLinkErr(null);
-              }}
-              placeholder="Paste your record link"
-              aria-label="Record link"
-              className="field-lg"
-            />
-            <button type="submit" className="btn-pill" disabled={!link.trim()}>
-              Open
-            </button>
-          </form>
-          {linkErr && (
-            <p role="alert" className="mt-2 text-sm text-st-bad">
-              {linkErr}
-            </p>
-          )}
-        </section>
-        <section aria-labelledby="how" className="border-t border-line pt-8 md:border-l md:border-t-0 md:pl-10 md:pt-0">
-          <h2 id="how" className="text-[28px] font-medium tracking-[-0.025em]">
-            How to read it
-          </h2>
-          <ul className="mt-3 grid gap-3 text-ink-dim">
-            <li>
-              <b className="font-semibold text-ink">From the air.</b> Water inside a house does not show.
-            </li>
-            <li>
-              <b className="font-semibold text-ink">About the street.</b> Never about a single home.
-            </li>
-            <li>
-              <b className="font-semibold text-ink">Preliminary.</b> County inspectors have the last word.
-            </li>
-          </ul>
-          <a href="#/index" className="btn-pill mt-6">
-            Damage counts for every area <span aria-hidden>→</span>
-          </a>
-        </section>
-      </div>
+      <section aria-labelledby="example">
+        <h2 id="example" className="text-[28px] font-medium tracking-[-0.025em]">
+          An example report
+        </h2>
+        <p className="mb-6 mt-2 max-w-[62ch] text-ink-dim">
+          A county office or legal aid group can send you one of these, privately, for your own home.
+        </p>
+        <ExampleReport />
+      </section>
+      <section aria-labelledby="uses" className="mt-14">
+        <h2 id="uses" className="text-[28px] font-medium tracking-[-0.025em]">
+          What you can use it for
+        </h2>
+        <dl className="mt-5 grid border-t border-line md:grid-cols-3 md:gap-10">
+          {USES.map(([t, d]) => (
+            <div key={t} className="border-b border-line py-5 md:border-b-0">
+              <dt className="text-[17px] font-medium">{t}</dt>
+              <dd className="mt-1.5 text-ink-dim">{d}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
     </PublicShell>
   );
 }
