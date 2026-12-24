@@ -8,7 +8,7 @@ let seen;
 const env = {
   NCR_PROXY_SECRET: "s", NCR_VPC_ORIGIN: "http://10.0.0.1:8100",
   API: { fetch: async (u, init) => { seen = { url: String(u), ...init, text: init.body ? await new Response(init.body).text() : null }; return new Response("ok"); } },
-  ASSETS: { fetch: async (r) => (r.url.includes("nope") ? new Response("no", { status: 404 }) : new Response("page")) },
+  ASSETS: { fetch: async (r) => new URL(r.url).pathname === "/app" ? new Response(null, { status: 307, headers: { location: "/app/" } }) : (r.url.includes("nope") ? new Response("no", { status: 404 }) : new Response("page")) },
 };
 const go = (path, init = {}, host = "https://ncrecon.com") => {
   seen = null;
@@ -38,6 +38,15 @@ r = await go("/ops/field/reports", { method: "POST", body: "x", headers: { ...mi
 assert.equal(r.status, 413); assert.equal(seen, null);
 r = await go("/ops/labels", { method: "PATCH", body: "{}", headers: mine }); assert.equal(r.status, 405);
 r = await go("/app/", {}, "https://www.ncrecon.com"); assert.equal(r.status, 301); assert.equal(r.headers.get("location"), "https://ncrecon.com/app/");
+for (const [from, path, to] of [
+  ["http://ncrecon.com", "/", "https://ncrecon.com/"],
+  ["http://www.ncrecon.com", "/video/?a=1", "https://ncrecon.com/video/?a=1"],
+  ["http://ncrecon.com", "/ops/areas", "https://ncrecon.com/ops/areas"],
+  ["https://ncrecon.com", "/app?x=1", "https://ncrecon.com/app/?x=1"],
+]) {
+  r = await go(path, {}, from); assert.equal(r.status, 301); assert.equal(r.headers.get("location"), to); assert.equal(seen, null);
+}
+r = await go("/ops/labels", { method: "POST", body: "{}" }, "http://ncrecon.com"); assert.equal(r.status, 308); assert.equal(seen, null);
 r = await go("/about"); assert.equal(r.headers.get("location"), "https://ncrecon.com/");
 assert.equal(await (await go("/app/")).text(), "page");
 assert.match((await go("/app/assets/a-1.js")).headers.get("cache-control"), /immutable/);
