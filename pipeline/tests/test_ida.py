@@ -127,3 +127,11 @@ def test_xlsx_neutralises_formulas_and_bad_xml(tmp_path):
         assert "A B  c" in z.read("xl/workbook.xml").decode()
         sheet = z.read("xl/worksheets/sheet1.xml").decode()
     assert "'=HYPERLINK(1)" in sheet and "\x01" not in sheet and "<v>3.5</v>" in sheet
+
+
+def test_flood_accuracy_note_speaks_to_each_reader():
+    from terratriage.ops.disseminate.ida import validation_note
+
+    notes = {a: validation_note(["riverine_flood"], a) for a in ("state", "owner", "public")}
+    assert all("no better than chance" in n for n in notes.values()) and len(set(notes.values())) == 3
+    assert "this home" in notes["owner"] and "where to look" not in notes["owner"] + notes["public"]

@@ -339,9 +339,9 @@ export default function Respond({
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded border border-line p-2.5">
               <div className="tnum font-mono text-lg font-semibold text-ink">
-                {usd(r.money.building_loss_usd.low)}–{usd(r.money.building_loss_usd.high)}
+                {r.money.building_loss_usd ? `${usd(r.money.building_loss_usd.low)}–${usd(r.money.building_loss_usd.high)}` : "n/a"}
               </div>
-              <div className="text-xs text-ink-dim">building and contents loss</div>
+              <div className="text-xs text-ink-dim">{r.money.building_loss_usd ? "building and contents loss" : "building loss: values not available"}</div>
             </div>
             <div className="rounded border border-line p-2.5">
               <div className="tnum font-mono text-lg font-semibold text-ink">
@@ -352,7 +352,7 @@ export default function Respond({
           </div>
           <Disclosure title="How these are estimated">
             <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-ink-dim">
-              <li>{r.money.building_loss_usd.note}</li>
+              {r.money.building_loss_usd && <li>{r.money.building_loss_usd.note}</li>}
               <li>Damage ratios: {r.money.ratio_source}.</li>
               <li>Debris: {r.money.debris_cy.method}</li>
               <li>

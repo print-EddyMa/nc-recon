@@ -81,6 +81,13 @@ TAIL = {
 }
 
 
+FLOOD_TAIL = {
+    "state": "Use these calls to choose where to look first, never as a count.",
+    "owner": "This call is not evidence for or against damage to this home: an inspection on the ground decides.",
+    "public": "Treat these counts as a rough guide to where damage may be, not as a tally.",
+}
+
+
 def validation_note(hazards: list[str], audience: str = "state") -> str:
     """What has, and has not, been measured for this hazard. Figures from
     docs/model/MODEL_CARD.md (Eaton, 2,246 buildings) and docs/model/FLOOD_MODEL.md
@@ -91,10 +98,14 @@ def validation_note(hazards: list[str], audience: str = "state") -> str:
                 "The middle levels (Affected, Minor) are weaker, and the full pipeline has not yet been scored on a "
                 "new fire. " + TAIL[audience][0])
     if words.flood_note(hazards):
+        if audience == "public":         # shown once per area on the index
+            return ("Flooding and landslides: in our one test against county records (Barnardsville, NC, 974 "
+                    "buildings), 1 in 9 damage calls was right, no better than chance. Water inside a building does "
+                    "not show from above. " + FLOOD_TAIL["public"])
         return ("Flooding and landslides: checked once against county records (Barnardsville, NC, after Helene, 974 "
                 "buildings), 44 of the 390 buildings NC Recon called Minor or worse were on the county's damage list, "
                 "which is no better than chance, and 44 of the 108 damaged buildings were called. Water inside a "
-                "building does not show from above. Use these calls to choose where to look first, never as a count.")
+                "building does not show from above. " + FLOOD_TAIL[audience])
     from ..hazards import label
 
     names = ", ".join(label(h) for h in hazards) or "this hazard"

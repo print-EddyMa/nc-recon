@@ -870,7 +870,7 @@ export interface ResponseProducts {
   resources: { lifelines: Lifeline[]; status_rule: string; facilities: ResponseFacility[] } | null;
   landing: { candidates: LandingZone[]; params: Record<string, number>; caveat?: string; open_fraction?: number } | null;
   money: {
-    building_loss_usd: UsdRange & { buildings_valued: number; buildings_without_value: number; note: string };
+    building_loss_usd: (UsdRange & { buildings_valued: number; buildings_without_value: number; note: string }) | null;
     homes_major_or_destroyed_expected: number;
     debris_cy: UsdRange & { destroyed_expected: number; method: string };
     public_assistance_threshold: {
