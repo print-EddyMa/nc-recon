@@ -205,3 +205,14 @@ def test_manifest_names_resolve():
     tree = ast.parse(__import__("inspect").getsource(fn))
     bare = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
     assert not [n for n in missing if n in bare], missing
+
+
+def test_one_malformed_outline_does_not_lose_the_layer(monkeypatch):
+    from terratriage.ops.collect import hazard_footprints as hf
+
+    bow = [[0, 0], [2, 2], [2, 0], [0, 2], [0, 0]]
+    good = [[1, 0], [3, 0], [3, 3], [1, 3], [1, 0]]
+    feats = [{"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [r]}} for r in (bow, good)]
+    monkeypatch.setattr(hf, "_arcgis_geojson", lambda *a, **k: feats)
+    fp = hf.landslides_ncgs((0, 0, 3, 3), "Helene")
+    assert fp.geom.is_valid and len(fp.features) == 2 and all(f["_geom"].is_valid for f in fp.features)

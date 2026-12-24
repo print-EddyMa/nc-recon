@@ -19,7 +19,8 @@ from datetime import date, timedelta
 from typing import Any
 
 import numpy as np
-from shapely.geometry import shape
+from shapely import make_valid
+from shapely.geometry import shape as _shape
 from shapely.ops import unary_union
 
 from ..provenance import Provenance
@@ -30,6 +31,12 @@ WFIGS = ("https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/"
 COMCAT = "https://earthquake.usgs.gov/fdsnws/event/1/query"
 NCGS_LS = ("https://services2.arcgis.com/kCu40SDxsCGcuUWO/arcgis/rest/services/"
            "NC_Landslide_Inventory/FeatureServer/2/query")
+
+
+def shape(g: dict[str, Any]):
+    """A polygon safe to combine: one self-crossing outline used to lose the whole layer."""
+    out = _shape(g)
+    return out if out.is_valid else make_valid(out)
 
 
 @dataclass

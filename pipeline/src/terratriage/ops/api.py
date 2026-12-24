@@ -35,6 +35,7 @@ import io
 import json
 import os
 import re
+import tempfile
 import threading
 import time
 import zipfile
@@ -595,18 +596,20 @@ def get_labels(area: str, request: Request, authorization: str | None = Header(d
 
 @router.get("/areas/{area}/export.zip")
 def export_zip(area: str, request: Request, authorization: str | None = Header(default=None)):
+    from .disseminate.brief import brief
     from .disseminate.exports import export_area
 
     _responder(request, authorization)
     _load(area)
     audit.record("export", request, area)
-    d = os.path.join(OPS_OUT, "exports", area)
-    try:
-        export_area(area, mode="responder", out_dir=d)
-    except ValueError as ex:
-        raise HTTPException(409, str(ex)) from ex
     buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+    # a new folder each time: a shared one kept files from earlier runs
+    with tempfile.TemporaryDirectory() as d, zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        try:
+            export_area(area, mode="responder", out_dir=d)
+        except ValueError as ex:
+            raise HTTPException(409, str(ex)) from ex
+        brief(area, d)
         for root, _dirs, files in os.walk(d):
             for f in files:
                 full = os.path.join(root, f)
