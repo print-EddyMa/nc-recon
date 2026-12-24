@@ -11,6 +11,7 @@
 #   H  hazard footprint / intensity prior
 #   M1 NC Recon's own damage model (ops/model; trained on public-domain imagery),
 #      wildfire only until it is evaluated on other hazards
+#   M2 NC Recon's flood and landslide model (ops/model/flood.py), North Carolina only
 # footprint: hazard-footprint sources (collect/hazard_footprints.py); status
 #   built = used in assessments, planned = documented, not wired yet
 # post_days: default post-event imagery window, days after incident begin
@@ -41,14 +42,14 @@ incident_types:
 hazards:
   riverine_flood:
     label: River flooding
-    channels: [E1, E2, E4, E5, E6]
+    channels: [E1, E2, E4, E5, E6, M2]
     footprint:
       gauge_crests: built          # NCEM peak stage (NC); NWPS and USGS elsewhere
       high_water_marks: planned    # USGS STN, any event
     post_days: [0, 250]
   flash_flood:
     label: Flash flooding
-    channels: [E1, E2, E4, E5, E6]
+    channels: [E1, E2, E4, E5, E6, M2]
     footprint:
       gauge_crests: built
       high_water_marks: planned
@@ -85,7 +86,7 @@ hazards:
     post_days: [0, 120]
   landslide:
     label: Landslide and debris flow
-    channels: [E1, E2, E6, H]
+    channels: [E1, E2, E6, H, M2]
     footprint:
       landslide_inventory: built   # NCGS (NC); USGS event inventories
     post_days: [0, 250]

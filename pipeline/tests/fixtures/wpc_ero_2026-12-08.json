@@ -1,0 +1,52 @@
+{
+ "_fixture_note": "mapservices.weather.noaa.gov wpc_precip_hazards/MapServer/0/query captured 2026-12-08: empty nationally (no excessive rainfall risk that day). 'day1_sample' is NOT live data: one polygon built by hand on the layer's published schema (fields product, valid_time, outlook, issue_time, start_time, end_time, dn) to exercise parsing.",
+ "live_empty": {
+  "type": "FeatureCollection",
+  "features": []
+ },
+ "day1_sample": {
+  "type": "FeatureCollection",
+  "features": [
+   {
+    "type": "Feature",
+    "geometry": {
+     "type": "Polygon",
+     "coordinates": [
+      [
+       [
+        -83.2,
+        35.2
+       ],
+       [
+        -81.6,
+        35.2
+       ],
+       [
+        -81.6,
+        36.2
+       ],
+       [
+        -83.2,
+        36.2
+       ],
+       [
+        -83.2,
+        35.2
+       ]
+      ]
+     ]
+    },
+    "properties": {
+     "objectid": 1,
+     "product": "Excessive Rainfall Day 1",
+     "valid_time": "12Z 12/08/26 - 12Z 12/09/26",
+     "outlook": "Slight (At Least 15%)",
+     "issue_time": "2026-12-08T08:30:00",
+     "start_time": "2026-12-08T12:00:00",
+     "end_time": "2026-12-09T12:00:00",
+     "dn": 2
+    }
+   }
+  ]
+ }
+}

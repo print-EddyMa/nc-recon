@@ -121,7 +121,9 @@ def clean_name(v: str) -> str:
     return v
 
 
-def load_judgments(area: str | None = None) -> list[dict[str, Any]]:
+def load_judgments(area: str | None = None, public: bool = False) -> list[dict[str, Any]]:
+    """Stored answers. Those given without a key (`public`) are left out unless
+    asked for, so they never count toward consensus, reliability or a release."""
     p = _judgments_path()
     if not os.path.exists(p):
         return []
@@ -135,13 +137,14 @@ def load_judgments(area: str | None = None) -> list[dict[str, Any]]:
                 j = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if area is None or j.get("area") == area:
+            if (area is None or j.get("area") == area) and (public or not j.get("public")):
                 out.append(j)
     return out
 
 
 def submit(area: str, ncr_id: str, label: str, worker: str, *, role: str = "verifier",
-           kind: str = "remote", blind: bool = True, seconds: float | None = None) -> dict[str, Any]:
+           kind: str = "remote", blind: bool = True, seconds: float | None = None,
+           public: bool = False) -> dict[str, Any]:
     if label not in CHOICES:
         raise ValueError(f"label must be one of {CHOICES}")
     if role not in ROLES:
@@ -156,8 +159,10 @@ def submit(area: str, ncr_id: str, label: str, worker: str, *, role: str = "veri
          "blind": bool(blind), "seconds": None if seconds is None else round(max(0.0, float(seconds)), 1),
          "aoi_role": area_role(area, fc), "run_id": fc.get("properties", {}).get("run_id"),
          "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    if public:
+        j["public"] = True
     with _lock:
-        prior = [x for x in load_judgments(area) if x["ncr_id"] == ncr_id and x["worker"] == worker]
+        prior = [x for x in load_judgments(area, public=True) if x["ncr_id"] == ncr_id and x["worker"] == worker]
         if prior:
             raise PermissionError("this verifier already judged this building")
         os.makedirs(store_dir(), exist_ok=True)
@@ -273,7 +278,7 @@ def next_task(area: str, worker: str, role: str = "verifier") -> dict[str, Any] 
     worker = clean_name(worker)
     fc = _load_area(area)
     js = load_judgments(area)
-    mine = {j["ncr_id"] for j in js if j["worker"] == worker}
+    mine = {j["ncr_id"] for j in load_judgments(area, public=True) if j["worker"] == worker}
     count = Counter(j["ncr_id"] for j in js)
     state = consensus(area)
     released = _released_ids(area)

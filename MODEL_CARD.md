@@ -1,6 +1,6 @@
 # Model card: NC Recon damage assessment (ops mode, fusion v1)
 
-*Format after Mitchell et al. 2019. Last updated 2026-09-26.*
+*Format after Mitchell et al. 2019. Last updated 2026-12-23.*
 
 ## Components
 
@@ -28,9 +28,17 @@ to unseen areas when whole areas are held out (Gerard et al. 2024).
 
 ## Our measured performance
 
-**None yet.** No public structure-level truth exists for Helene in NC (FEMA's
-damage database stops at 2020 events). `reports/ACCURACY_REPORT.md` reports
-`NO_TRUTH` until labels are collected per `docs/ops/LABELING_PROTOCOL.md`.
+* **Wildfire** (`ncrecon-dmg-v0`, Eaton fire, 2,246 buildings, held out):
+  precision 0.957 and recall 0.942 for Major or Destroyed. See
+  `docs/model/MODEL_CARD.md`.
+* **Flood and landslide** (this system, Barnardsville after Helene, 974
+  buildings, county points as truth): precision 0.113 and recall 0.407 for
+  Minor or worse. 11% of buildings were damaged, so this is close to chance.
+  See `docs/model/FLOOD_MODEL.md`.
+* **Wind, earthquake:** not measured.
+
+`reports/ACCURACY_REPORT.md` covers only labels our own reviewers collect per
+`docs/ops/LABELING_PROTOCOL.md`. There are none yet.
 
 ## Safety rule while uncalibrated
 

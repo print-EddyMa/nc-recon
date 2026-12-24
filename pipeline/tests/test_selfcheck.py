@@ -269,7 +269,7 @@ def test_tune_labels_report_agreement(out, tmp_path):
     assert c["detail"]["labels"]["n"] == 4
     assert c["value"] == pytest.approx(0.5)
     assert c["detail"]["labels"]["major_or_destroyed_f1"] == pytest.approx(1.0)
-    assert "none of this is a held-out result" in c["finding"] + c["note"]
+    assert "not an independent test" in c["finding"] + c["note"]
 
 
 @pytest.mark.parametrize("area,role", [("test_area", "TEST"), ("canton", "TUNE")])

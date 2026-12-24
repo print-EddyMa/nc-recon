@@ -25,6 +25,7 @@ from .analyze import calibration, channels, flood, hazard_prior
 from .analyze.classes import FEMA, FEMA_DB_LEVEL, crosswalks
 from .analyze.evidence import aoi_radiometry, measure
 from .analyze.fusion import decide, rules
+from .analyze.parts import in_parts
 from .cachekey import code_version
 from .collect.nsi import NSI
 from .counties import county_of
@@ -69,6 +70,16 @@ def _cnn_logits(pre_path: str, post_path: str, polys, crs) -> tuple[np.ndarray |
             print(f"[ops] CNN failed: {ex}")
             return None, "MODEL_ERROR"
     return None, "MODEL_MISSING"
+
+
+def _refine_part(polys, path, base):
+    from .process import align
+
+    return align.refine(path, polys, base)
+
+
+def _measure_part(polys, pre_path, post_path, ctx_rules, gains, offs):
+    return measure(pre_path, post_path, polys, ctx_rules, gains, offs)
 
 
 def part_ids(source_id: str, geom) -> list[tuple[str, Any]]:
@@ -302,6 +313,8 @@ def run_area(area: str, *, limit: int | None = None, night: bool = True,
     # mode (context_rules.yaml channels.M1.mode: off | alongside | replace)
     m1, m1_mode, m1_reason = m1_for_area(applicable, pre_info.path, post_info.path,
                                          [shapely_transform(to_r, st.footprint_ll) for st in structs], warnings)
+    m2, m2_reason = m2_for_area(applicable, ev.state, pre_info.path, post_info.path,
+                                [shapely_transform(to_r, st.footprint_ll) for st in structs], warnings)
     if missing:
         warnings.append(f"{len(missing)} NSI structure points have no footprint in any source "
                         "(not assessed from imagery; listed in the run manifest)")
@@ -322,7 +335,7 @@ def run_area(area: str, *, limit: int | None = None, night: bool = True,
         for role, info in (("pre", pre_info), ("post", post_info)):
             base = align.consensus(info.path, sub)
             align_info[f"{src}:{role}"] = base.to_dict()
-            for i, (dx, dy, gain, weak) in zip(ix, align.refine(info.path, sub, base)):
+            for i, (dx, dy, gain, weak) in zip(ix, in_parts(_refine_part, sub, info.path, base)):
                 moved = translate(polys[i], dx, dy)
                 if role == "pre":
                     polys_pre[i] = moved
@@ -344,7 +357,9 @@ def run_area(area: str, *, limit: int | None = None, night: bool = True,
     # ---- analyze: channels ------------------------------------------------ #
     t = time.time()
     ctx_rules = rules()
-    evs = measure(pre_info.path, post_info.path, polys_pre, ctx_rules, gains, offs)
+    evs = in_parts(_measure_part, polys_pre, pre_info.path, post_info.path, ctx_rules, gains, offs)
+    for i, ev_b in enumerate(evs):
+        ev_b.idx = i
     for ev_b, al in zip(evs, per_bldg):
         ev_b.m["alignment"] = al
         if any(v.get("weak") for v in al.values()):
@@ -352,7 +367,10 @@ def run_area(area: str, *, limit: int | None = None, night: bool = True,
     gate_misregistered(evs, cr, ctx_rules, warnings)
     timings["evidence"] = time.time() - t
     t = time.time()
-    logits, cnn_err = _cnn_logits(pre_info.path, post_info.path, polys_post, crs)
+    # the general classifier is only read where our own model has no call
+    replaced = m2 is not None and str(rules()["channels"]["M2"]["mode"]) == "replace"
+    logits, cnn_err = (None, None) if replaced and all(p is not None for p in m2) \
+        else _cnn_logits(pre_info.path, post_info.path, polys_post, crs)
     timings["cnn"] = time.time() - t
     cal = calibration.load(MODEL_ID)
     T = float(cal["temperature"]) if cal and "temperature" in cal else None
@@ -400,6 +418,7 @@ def run_area(area: str, *, limit: int | None = None, night: bool = True,
             hm = hazard_prior.measure(hctx, shapely_transform(to_m, st.footprint_ll), (cx, cy))
             chs.append(hazard_prior.channel(hctx, hm))
         add_m1(chs, None if m1 is None else m1[i], m1_mode, m1_reason)
+        add_m2(chs, None if m2 is None else m2[i], m2_reason)
         v = decide(chs, T=T_fusion, qhat=qhat, extra_reasons=list(ev_b.reasons),
                    calibrated=T is not None and T_fusion is not None)
         ring = [[round(x, 7), round(y, 7)] for x, y in st.footprint_ll.exterior.coords]
@@ -412,6 +431,8 @@ def run_area(area: str, *, limit: int | None = None, night: bool = True,
             "usng_1m": usng(cx, cy, 1),
             "usng_10m": usng(cx, cy, 10),
             **v.to_props(),
+            # how likely the flood model puts any damage: orders the review list
+            "damage_signal": None if m2 is None or m2[i] is None else round(1 - m2[i]["probs"][0], 3),
             "occupancy": st.occtype,
             "flags": st.flags,
             "nsi_match": {"method": st.match_method, "score": st.match_score},
@@ -483,7 +504,9 @@ def run_area(area: str, *, limit: int | None = None, night: bool = True,
     expected = np.zeros(len(FEMA))
     n_review = 0
     assessed_probs = []
-    n_unassessed = {"total": 0, "residential": 0}
+    n_unassessed = {"total": 0, "residential": 0,
+                    # without the inventory nobody knows what the outlines missed: unknown, never none
+                    "inventory": "unavailable" if nsi_prov.get("status") == "unavailable" else "read"}
     for f in feats:
         p = f["properties"]
         if p["damage_level"] is None:
@@ -659,6 +682,62 @@ def add_m1(chs: list, pred: dict | None, mode: str, reason: str) -> None:
         for k, c in enumerate(chs):
             if c.id == "E1":
                 chs[k] = channels.Channel("E1", False, unavailable_reason="REPLACED_BY_M1")
+    chs.append(m)
+
+
+def _trained_photos(pre_path: str, cfg: dict) -> bool:
+    """True when both photos come from sources the flood model was trained on."""
+    try:
+        with open(os.path.join(os.path.dirname(pre_path), "imagery.json"), encoding="utf-8") as fh:
+            src = json.load(fh)
+        return all(src[k]["source"] in cfg["photos"][k] for k in ("pre", "post"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def m2_for_area(applicable: set[str], state: str | None, pre_path: str, post_path: str,
+                footprints_raster_crs: list, warnings: list[str]) -> tuple[list | None, str]:
+    """Score every building with the flood and landslide model. Like M1, missing
+    weights or any error leave it unavailable and never cost the assessment."""
+    cfg = rules()["channels"].get("M2") or {}
+    if "M2" not in applicable or state not in (cfg.get("states") or []):
+        return None, "NOT_APPLICABLE_FOR_HAZARD"
+    if str(cfg.get("mode", "off")).lower() not in ("review", "replace"):
+        return None, "M2_OFF"
+    if not _trained_photos(pre_path, cfg):
+        return None, "M2_OTHER_IMAGERY"
+    try:
+        from .model import flood as fm
+
+        preds = fm.predict(fm.load(), pre_path, post_path, footprints_raster_crs)
+    except FileNotFoundError as ex:
+        warnings.append(f"flood model (M2) unavailable: weights not found ({ex})")
+        return None, "M2_WEIGHTS_MISSING"
+    except Exception as ex:  # noqa: BLE001 - secondary source
+        warnings.append(f"flood model (M2) unavailable: {str(ex)[:160]}")
+        return None, "M2_UNAVAILABLE"
+    warnings.append(f"flood model (M2): {sum(p is not None for p in preds)} of {len(preds)} buildings scored")
+    return preds, ""
+
+
+def add_m2(chs: list, pred: dict | None, reason: str) -> None:
+    """Append this building's M2 channel. In review mode it has no vote. In
+    replace mode it stands in for the photo classifier (E1), and pixel change
+    (E2) is kept but has no vote."""
+    if reason:
+        chs.append(channels.Channel("M2", False, unavailable_reason=reason))
+        return
+    from .model.flood import channel
+
+    m = channel(pred)
+    if str((rules()["channels"].get("M2") or {}).get("mode")) != "replace":
+        m.weight = 0.0
+    elif m.available:
+        for k, c in enumerate(chs):
+            if c.id == "E1":
+                chs[k] = channels.Channel("E1", False, unavailable_reason="REPLACED_BY_M2")
+            elif c.id == "E2" and c.available:
+                c.weight = 0.0
     chs.append(m)
 
 

@@ -8,12 +8,15 @@ upstream URLs only (no user-supplied URLs).
 """
 from __future__ import annotations
 
+import json
+import re
 import time
 
 from ..geodesy import NC_BBOX
 from .base import SchemaError, http_json
 
 DRIVENC = "https://www.drivenc.gov/map/mapIcons/{kind}"
+DRIVENC_LIST = "https://www.drivenc.gov/List/GetData/{kind}"
 NHC = "https://www.nhc.noaa.gov/CurrentStorms.json"
 # NC Emergency Management's FIMAN gauge layer (NCEM, NCDOT, county and USGS
 # gauges with FIMAN flood categories). Public ArcGIS service, no documented
@@ -25,6 +28,7 @@ FIMAN_CONDITION = {0: "Normal", 1: "Near flooding", 2: "Minor flooding", 3: "Mod
 # customers served / out, refreshed about every 20 minutes. Duke Energy
 # Carolinas and Progress territory only (no co-ops, municipals or Dominion).
 DUKE = "https://services3.arcgis.com/oX5r75R7mapdoI2F/ArcGIS/rest/services/Outages/FeatureServer/1/query"
+POWER_MAX_AGE_MS = 3 * 3600 * 1000
 # FEMA ESF6 open shelters (synchronised daily with the American Red Cross
 # shelter database, incremental checks every 20 minutes).
 SHELTERS = "https://gis.fema.gov/arcgis/rest/services/NSS/OpenShelters/FeatureServer/0/query"
@@ -46,7 +50,52 @@ def _icons(kind: str) -> list[dict]:
     return items
 
 
-def _icons_fc(items: list[dict], layer: str, prefix: str, seen: set[str]) -> list[dict]:
+def _road_rows(kind: str) -> dict[str, dict]:
+    """DriveNC's own list view: road, cause, extent and dates for every item.
+    The icon layer alone has only an id and a point. 100 rows is its page cap."""
+    rows: dict[str, dict] = {}
+    start = 0
+    while start < 2000:
+        q = json.dumps({"columns": [{"data": None, "name": ""}], "order": [], "start": start, "length": 100,
+                        "search": {"value": ""}})
+        d = http_json(DRIVENC_LIST.format(kind=kind), params={"query": q, "lang": "en"},
+                      headers={"X-Requested-With": "XMLHttpRequest"}, timeout=30)
+        page = d.get("data") if isinstance(d, dict) else None
+        if not isinstance(page, list):
+            raise SchemaError(f"DriveNC {kind} list: unexpected response")
+        rows |= {str(r.get("id")): r for r in page}
+        if len(page) < 100:
+            break
+        start += 100
+    return rows
+
+
+def _day(v) -> str:
+    """'2/28/27, 7:00 PM' -> 'Feb 28, 2027' (as DriveNC writes it, local time)."""
+    try:
+        t = time.strptime(str(v).split(",")[0].strip(), "%m/%d/%y")
+    except ValueError:
+        return ""
+    return f"{time.strftime('%b', t)} {t.tm_mday}, {t.tm_year}"
+
+
+def _road(r: dict, prefix: str) -> tuple[str, str]:
+    """Title and detail for one closure, in DriveNC's own words."""
+    text = " ".join(re.sub(r"<[^>]+>.*", " ", str(r.get("description") or ""), flags=re.S).split())
+    m = re.search(r"\bfrom (.+?) to (.+?)(?:\.| in [A-Z]|$)", text)
+    road = str(r.get("roadwayName") or "").strip() or prefix
+    county = re.search(r"\b(?:in|for) ([A-Z][A-Za-z ]+?) County", text)
+    title = road + (f", {county.group(1)} County" if county else "")
+    kind = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(r.get("eventSubType") or "")).strip()
+    bits = [kind[:1].upper() + kind[1:].lower() if kind else "",
+            re.sub(r"^(\d+) lane\(s\) of (\d+) blocked", r"\1 of \2 lanes blocked", str(r.get("laneDescription") or "").strip(" .")),
+            f"{m.group(1).strip()} to {m.group(2).strip()}" if m else str(r.get("locationDescription") or "").strip(),
+            f"until {_day(r.get('endDate'))}" if _day(r.get("endDate")) else ""]
+    return title, " \u00b7 ".join(b for b in bits if b)
+
+
+def _icons_fc(items: list[dict], layer: str, prefix: str, seen: set[str],
+              rows: dict[str, dict] | None = None) -> list[dict]:
     feats = []
     for it in items:
         loc = it.get("location")
@@ -59,26 +108,49 @@ def _icons_fc(items: list[dict], layer: str, prefix: str, seen: set[str]) -> lis
         if fid in seen:
             continue
         seen.add(fid)
-        feats.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]},
-                      "properties": {"id": fid, "layer": layer,
-                                     "title": (it.get("title") or "").strip() or f"{prefix} {it.get('itemId')}",
-                                     "severity": 3 if layer == "closure" else 0, "category": prefix,
-                                     "url": f"https://www.drivenc.gov/?type={layer}&id={it.get('itemId')}"}})
+        title, detail = (it.get("title") or "").strip() or prefix, None
+        r = (rows or {}).get(str(it.get("itemId")))
+        if r:
+            title, detail = _road(r, prefix)
+        props = {"id": fid, "layer": layer, "title": title, "severity": 3 if layer == "closure" else 0,
+                 "category": prefix, "url": f"https://www.drivenc.gov/?type={layer}&id={it.get('itemId')}"}
+        if detail:
+            props["detail"] = detail
+        if r:
+            props["full_closure"] = bool(r.get("isFullClosure"))
+        feats.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]}, "properties": props})
     return feats
+
+
+def _named(kind: str) -> dict[str, dict]:
+    try:
+        return _road_rows(kind)
+    except Exception:  # noqa: BLE001 - points without names still show where the road is shut
+        return {}
 
 
 def drivenc_closures() -> dict:
     seen: set[str] = set()
-    feats = _icons_fc(_icons("Closures"), "closure", "Road closure", seen)
+    feats = _icons_fc(_icons("Closures"), "closure", "Road closure", seen, _named("Closures"))
     try:
-        feats += _icons_fc(_icons("Incidents"), "closure", "Incident", seen)
+        feats += _icons_fc(_icons("Incidents"), "closure", "Incident", seen, _named("Incidents"))
     except Exception:  # noqa: BLE001 - closures alone are still useful
         pass
     return {"type": "FeatureCollection", "generated": int(time.time() * 1000), "features": feats}
 
 
 def drivenc_cameras() -> dict:
+    rows = _named("Cameras")
     feats = _icons_fc(_icons("Cameras"), "camera", "Camera", set())
+    for f in feats:
+        r = rows.get(f["properties"]["id"].removeprefix("camera-")) or {}
+        road = str(r.get("roadway") or "").strip()
+        if road:
+            # the mile marker is only in the camera's code: "CCTV10-I485-30.1O_I85"
+            mile = re.search(r"-(\d+(?:\.\d+)?)[A-Z]?(?:_|$)", str(r.get("location") or ""))
+            county = str(r.get("county") or "").strip()
+            f["properties"]["title"] = (road + (f" at mile {mile.group(1)}" if mile and road.startswith("I-") else "")
+                                        + (f", {county} County" if county else ""))
     return {"type": "FeatureCollection", "generated": int(time.time() * 1000), "features": feats}
 
 
@@ -178,12 +250,16 @@ def fiman_gauges() -> dict:
         if rain24 is not None:
             bits.append(f"{rain24:g} in rain in 24 h")
         miles = (_num(p.get("NC_Miles")) or 0) + (_num(p.get("Local_Miles")) or 0)
-        if miles:
-            bits.append(f"{miles:g} road miles flooded")
+        if miles >= 0.05:
+            bits.append(f"{miles:.1f} road miles flooded")
         if _num(p.get("AfBridgeCount")):
             bits.append(f"{int(p['AfBridgeCount'])} bridges affected")
         owner = p.get("OWNER") or "unknown owner"
         thresholds = ", ".join(f"{k.lower()} {v:g} ft" for k, v in (("MINOR", _num(p.get("MINOR"))), ("MODERATE", _num(p.get("MODERATE"))), ("MAJOR", _num(p.get("MAJOR")))) if v is not None)
+        # some gauges report a depth against thresholds given as elevations
+        lowest = min((v for v in (_num(p.get("MINOR")), _num(p.get("MODERATE")), _num(p.get("MAJOR"))) if v), default=None)
+        if stage is not None and lowest is not None and abs(lowest - stage) > 100:
+            thresholds = ""
         detail = " · ".join(bits) + (f" · thresholds {thresholds}" if thresholds else "") + f" · {owner} gauge, {p.get('COUNTY') or '?'} County"
         link = p.get("LINK")
         if not (isinstance(link, str) and link.startswith("http") and "water.weather.gov" not in link):
@@ -196,7 +272,10 @@ def fiman_gauges() -> dict:
                                      "owner": owner, "county": p.get("COUNTY"), "basin": p.get("River_Basin"),
                                      "observed": _num(p.get("HYDRO_ALL_DATE")), "url": link}})
     feats.sort(key=lambda f: -f["properties"]["severity"])
-    return _fc(feats)
+    fc = _fc(feats)
+    # the service answers even when its readings stop: carry the newest reading's time
+    fc["observed"] = max((f["properties"]["observed"] or 0 for f in feats), default=0) or None
+    return fc
 
 
 def duke_outages() -> dict:
@@ -209,6 +288,15 @@ def duke_outages() -> dict:
         "returnGeometry": "true", "outSR": "4326", "geometryPrecision": 4,
         "geometryType": "esriGeometryEnvelope", "geometry": ",".join(str(v) for v in NC_BBOX),
         "inSR": "4326", "spatialRel": "esriSpatialRelIntersects"})
+    # The service can keep answering long after Duke stops updating it (in
+    # December 2026 every row was still dated January 8). Old rows are not
+    # "nobody is out": say when the data stopped and give no totals.
+    observed = max((_num((f.get("properties") or {}).get("last_edited_date")) or 0 for f in rows), default=0)
+    if time.time() * 1000 - observed > POWER_MAX_AGE_MS:
+        fc = _fc([])
+        fc["observed"] = observed or None
+        fc["totals"] = None
+        return fc
     feats = []
     served_total = out_total = 0
     for f in rows:
@@ -237,6 +325,7 @@ def duke_outages() -> dict:
                                      "url": "https://outagemap.duke-energy.com/"}})
     feats.sort(key=lambda f: -f["properties"]["customers_out"])
     fc = _fc(feats)
+    fc["observed"] = observed
     fc["totals"] = {"customers_out": out_total, "customers_served": served_total, "counties_out": len(feats)}
     return fc
 

@@ -102,16 +102,17 @@ def plan_kml(d: dict[str, Any]) -> str:
     secs = d.get("sectors") or []
     parts.append("<Folder><name>Sectors (USNG 1 km, by priority)</name>" + "".join(
         _placemark(f"{s['priority']}. {s['usng_1km']}", *s["center"],
-                   f"Likely Major or Destroyed: {s['major_or_destroyed_expected']}; people in them (night): "
-                   f"{s['people_in_severe_expected']}; cut off: {s['cut_off_people']}; "
-                   f"buildings: {s['buildings']}; sent to review: {int(s['review_share'] * 100)}%", "sector")
+                   f"About {round(s['major_or_destroyed_expected'])} of {s['buildings']} buildings Major or Destroyed, "
+                   f"about {round(s['people_in_severe_expected'])} people in them at night"
+                   + (f", {round(s['cut_off_people'])} people cut off" if round(s["cut_off_people"] or 0) else "")
+                   + f". {round(s['review_share'] * 100)}% of calls still need a check.", "sector")
         for s in secs[:40]) + "</Folder>")
     lz = (d.get("landing") or {}).get("candidates") or []
-    parts.append("<Folder><name>Landing zone candidates (reconnoitre before use)</name>" + "".join(
+    parts.append("<Folder><name>Landing sites to scout</name>" + "".join(
         _placemark(f"LZ {i} {c['usng']}", c["lon"], c["lat"],
-                   f"Clear about {c['clear_diameter_m']} m across, slope {c['slope_deg']} deg, {c['cover']}; "
-                   f"fits {', '.join(c.get('fits') or ['UH-60'])}. Map candidate only: wires, poles and debris "
-                   f"are not in the data.", "lz")
+                   f"Clear about {round(c['clear_diameter_m'] * 3.28 / 10) * 10} ft across, slope {round(c['slope_deg'])} "
+                   f"degrees, {c['cover']}. Fits {', '.join(c.get('fits') or ['UH-60'])}. Scout first: wires, poles "
+                   f"and debris are not in the data.", "lz")
         for i, c in enumerate(lz, 1)) + "</Folder>")
     cl = ((d.get("access") or {}).get("isolated_clusters")) or []
     parts.append("<Folder><name>Cut off by road (worst case)</name>" + "".join(

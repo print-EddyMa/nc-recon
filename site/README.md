@@ -3,8 +3,8 @@
 Static, self-contained site for NC Recon.
 
 * Edit `template.html`, then run `python3 site/build.py`.
-* `index.html` is the complete page: drag the `site/` folder onto Netlify (or
-  any static host). `artifact.html` is the same page for Claude artifacts.
+* `index.html` is the complete page: copy the `site/` folder to
+  any static host. `artifact.html` is the same page for Claude artifacts.
 * Set `CONTACT` in `build.py` before launch; empty, the contact line is left out.
 * `logo.svg` is the favicon: `docs/brand/app-icon.svg`, the mark "the odd one
   out" (3x3 tiles, one orange tile knocked out of line). `mark()` in `build.py`

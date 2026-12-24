@@ -221,14 +221,13 @@ export default function Verify() {
     return () => window.removeEventListener("keydown", onKey);
   }, [judge]);
 
-  const roleOf = (a: OpsAreaSummary) => a.aoi?.role ?? "";
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <section className="min-w-0">
           <h1 className="title-display text-[28px]">Verify</h1>
           <p className="mt-1 text-[13px] text-ink-dim">
-            Judge one building at a time from its imagery. You never see the model's call.
+            Judge buildings from their images alone. Two matching answers settle one.
           </p>
           {off?.offline && off.labels && (
             <p className="mt-3 rounded border border-st-warn/40 bg-st-warn/10 px-2.5 py-2 text-xs leading-relaxed text-ink">
@@ -254,7 +253,7 @@ export default function Verify() {
               <select value={area} onChange={(e) => setArea(e.target.value)} className="field mt-1 w-56">
                 {areas.map((a) => (
                   <option key={a.aoi.id} value={a.aoi.id}>
-                    {(a.aoi as { name?: string }).name ?? a.aoi.id} ({roleOf(a) === "TEST" ? "held out" : roleOf(a).toLowerCase()})
+                    {(a.aoi as { name?: string }).name ?? a.aoi.id}
                   </option>
                 ))}
               </select>
@@ -275,14 +274,11 @@ export default function Verify() {
 
           {!worker ? (
             <div className="mt-8 max-w-xl">
-              <p className="title-display text-[22px] leading-tight text-ink">
-                Every answer here becomes ground truth for the next disaster.
-              </p>
-              <ol className="mt-5 grid gap-3 text-sm">
+              <ol className="grid gap-3 text-sm">
                 {[
-                  ["Enter your name or initials above.", "It is stored with each answer so agreement can be measured."],
-                  ["Look at the after image of one outlined building.", "Pick the FEMA level it shows, or say you can't tell."],
-                  ["Two agreeing answers settle a building.", "Disagreements go to an analyst; nobody sees the model's call."],
+                  ["Enter your name or initials.", "It is stored with each answer."],
+                  ["Look at the after image.", "Pick the level it shows, or say you can't tell."],
+                  ["Go on to the next.", "Disagreements go to an analyst."],
                 ].map(([a, b], i) => (
                   <li key={a} className="grid grid-cols-[2rem_1fr] gap-2">
                     <span className="tnum font-mono text-[13px] leading-6 text-ink-faint">{String(i + 1).padStart(2, "0")}</span>
@@ -376,8 +372,6 @@ export default function Verify() {
                 <dd className="text-right">
                   {status.judgments} / {status.verifiers}
                 </dd>
-                <dt className="text-ink-dim">Released as labels</dt>
-                <dd className="text-right">{status.released}</dd>
               </dl>
             ) : (
               <div className="mt-2 grid gap-1.5" aria-label="Loading this area's progress">
@@ -400,11 +394,6 @@ export default function Verify() {
               ))}
             </ul>
           </div>
-          <p className="text-xs leading-relaxed text-ink-dim">
-            Each building goes to three people who cannot see each other's answers or the model's call. Two agreeing
-            answers settle it; disagreements go to an analyst. Settled answers become labels only when someone
-            releases them, and they make the next assessment better calibrated.
-          </p>
         </aside>
       </div>
     </div>

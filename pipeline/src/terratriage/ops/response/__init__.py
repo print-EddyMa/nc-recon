@@ -47,6 +47,9 @@ def load_area(area: str) -> AreaRun:
     if not found:
         raise SystemExit(f"{area} is not a registered area")
     feats = [f for f in fc["features"] if (f.get("properties") or {}).get("damage_level")]
+    from ..field import overlay
+
+    overlay(area, feats)
     xs, ys = [], []
     for f in feats:
         c = (f.get("properties") or {}).get("centroid")

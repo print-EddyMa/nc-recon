@@ -52,6 +52,16 @@ def test_responder_needs_token_when_configured(client, monkeypatch):
 
 
 @pytest.mark.skipif(not _have("old_fort"), reason="no ops output for old_fort")
+def test_app_view_is_smaller_and_keeps_every_building(client):
+    full = json.loads(client.get("/ops/areas/old_fort").content)
+    app = json.loads(client.get("/ops/areas/old_fort?view=app").content)
+    assert [f["properties"]["ncr_id"] for f in app["features"]] == [f["properties"]["ncr_id"] for f in full["features"]]
+    p = app["features"][0]["properties"]
+    assert "measurements" not in p and "fema" not in p and p["evidence"] and "damage_probs" in p
+    assert "measurements" in json.loads(client.get("/ops/areas/old_fort").content)["features"][0]["properties"]
+
+
+@pytest.mark.skipif(not _have("old_fort"), reason="no ops output for old_fort")
 def test_label_validation(client, monkeypatch, tmp_path):
     import terratriage.ops.api as api
     monkeypatch.setattr(api, "LABELS", str(tmp_path))

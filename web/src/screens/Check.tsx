@@ -87,8 +87,7 @@ export default function Check() {
         <>
           <HeroTitle>Is my street OK?</HeroTitle>
           <p className="mt-5 max-w-[46ch] text-lg leading-relaxed text-ink-dim">
-            Type an address to see how the buildings around it look in imagery taken after the disaster. To protect
-            homes from looting, this never shows one home's damage.
+            Type an address to see how the buildings around it look in imagery taken after the disaster.
           </p>
           <form
             onSubmit={ask}
@@ -146,7 +145,7 @@ export default function Check() {
               {ans.note && <p className="mt-4 text-sm text-ink-dim">{ans.note}</p>}
               {ans.answer === "banded" && (
                 <p className="mt-3 text-xs text-ink-faint">
-                  {ans.buildings_band} buildings within about {ans.radius_m} m · {ans.event} · assessed{" "}
+                  {ans.buildings_band} buildings within about {Math.round((ans.radius_m ?? 0) * 3.28 / 50) * 50} ft · {ans.event} · assessed{" "}
                   {ans.assessed_utc?.slice(0, 10)}
                 </p>
               )}
@@ -161,9 +160,8 @@ export default function Check() {
             Your own home
           </h2>
           <p className="mt-3 max-w-[52ch] text-ink-dim">
-            Legal aid groups and county offices can send owners and renters a private record for their home: the
-            damage call, before and after images and the evidence, to use with FEMA or an insurer. If you were sent
-            one, open it here.
+            A county office or legal aid group can send you a private record of your home, with before and after
+            images, to use with FEMA or an insurer.
           </p>
           <form onSubmit={openLink} className="mt-5 flex max-w-xl gap-2">
             <input
@@ -192,16 +190,13 @@ export default function Check() {
           </h2>
           <ul className="mt-3 grid gap-3 text-ink-dim">
             <li>
-              <b className="font-semibold text-ink">From the air, not the ground.</b> NC Recon compares public imagery from
-              before and after. Water inside a house does not show from above.
+              <b className="font-semibold text-ink">From the air.</b> Water inside a house does not show.
             </li>
             <li>
-              <b className="font-semibold text-ink">Banded on purpose.</b> "Some" or "many" describes the buildings
-              around a place, so nobody can use this to find an empty or damaged house.
+              <b className="font-semibold text-ink">About the street.</b> Never about a single home.
             </li>
             <li>
-              <b className="font-semibold text-ink">Preliminary.</b> People check the uncertain calls; the county's
-              inspectors have the last word.
+              <b className="font-semibold text-ink">Preliminary.</b> County inspectors have the last word.
             </li>
           </ul>
           <a href="#/index" className="btn-pill mt-6">

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import os
 import re
 import threading
@@ -28,6 +29,14 @@ FEED_PER_MIN = int(os.environ.get("NCR_RATE_FEED_PER_MIN", "120"))
 UPSTREAM_PER_MIN = int(os.environ.get("NCR_RATE_UPSTREAM_PER_MIN", "30"))
 # the public "is my house OK?" check: low, so nobody can sweep a town with it
 LOOKUP_PER_MIN = int(os.environ.get("NCR_RATE_LOOKUP_PER_MIN", "20"))
+# field reports: a phone that was offline sends its whole outbox at once
+FIELD_PER_MIN = int(os.environ.get("NCR_RATE_FIELD_PER_MIN", "120"))
+# live map relays that a page polls (aircraft every 15 s) or opens one at a
+# time (a camera still): their own bucket, so a watch-floor screen left open
+# cannot use up the feed bucket the rest of the map reads from
+# zips and printable briefs are built on request: far dearer than a read
+HEAVY_PER_MIN = int(os.environ.get("NCR_RATE_HEAVY_PER_MIN", "12"))
+LIVE_PER_MIN = int(os.environ.get("NCR_RATE_LIVE_PER_MIN", "60"))
 WINDOW_S = 60.0
 EXEMPT_PATHS = ("/health",)
 
@@ -36,9 +45,34 @@ def trust_proxy() -> bool:
     return os.environ.get("NCR_TRUST_PROXY", "").strip() == "1"
 
 
+def proxy_secret() -> str:
+    """NCR_PROXY_SECRET: when set, the only way in is through the front proxy
+    (e.g. Netlify in front of a tunnel), which adds `X-Ncr-Proxy: <secret>`.
+    Requests without it are refused, so the tunnel address cannot be used to
+    skip the proxy or forge a client address."""
+    return os.environ.get("NCR_PROXY_SECRET", "").strip()
+
+
+def from_proxy(request) -> bool:
+    s = proxy_secret()
+    return bool(s) and hmac.compare_digest(request.headers.get("x-ncr-proxy", "").encode(), s.encode())
+
+
+def refused_direct(request) -> bool:
+    """True when a front proxy is required and this request did not come through it."""
+    return bool(proxy_secret()) and request.url.path not in EXEMPT_PATHS and not from_proxy(request)
+
+
 def client_ip(request) -> str:
-    """Peer address, or the first `X-Forwarded-For` hop when the deployment
-    says the proxy in front of us is trusted."""
+    """Peer address; the front proxy's client-address header when the request
+    proved it came through that proxy (NCR_CLIENT_IP_HEADER, e.g. Netlify's
+    `x-nf-client-connection-ip`); or the first `X-Forwarded-For` hop when the
+    deployment says the proxy in front of us is trusted."""
+    hdr = os.environ.get("NCR_CLIENT_IP_HEADER", "").strip().lower()
+    if hdr and from_proxy(request):
+        v = request.headers.get(hdr, "").strip()
+        if v:
+            return v
     if trust_proxy():
         fwd = request.headers.get("x-forwarded-for", "")
         if fwd:
@@ -81,20 +115,124 @@ class RateLimiter:
 
 LIMITER = RateLimiter()
 
+# What anonymous visitors may do in a day on an open server (NCR_OPEN_ACCESS):
+# (per visitor, everyone together). A burst limit alone still lets one person
+# run the queue, fill the disk or spend the AI budget over an afternoon.
+# Override with NCR_PUBLIC_DAILY_<KIND>="per,total".
+PUBLIC_DAILY = {"assess": (6, 30), "event": (8, 40), "ai": (15, 80), "report": (60, 600),
+                "baseline": (6, 40), "label": (400, 4000), "recovery": (200, 2000)}
+_daily: dict[tuple[str, str, str], int] = {}
+_daily_lock = threading.Lock()
+
+
+def public_daily(request, kind: str) -> None:
+    """Count one anonymous action; 429 once the visitor or the site is over."""
+    from fastapi import HTTPException
+
+    per, total = PUBLIC_DAILY[kind]
+    raw = os.environ.get(f"NCR_PUBLIC_DAILY_{kind.upper()}", "").strip()
+    if raw:
+        per, total = (int(x) for x in raw.split(","))
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    who = client_ip(request)
+    with _daily_lock:
+        for k in [k for k in _daily if k[0] != day]:
+            del _daily[k]
+        mine, everyone = _daily.get((day, kind, who), 0), _daily.get((day, kind, "*"), 0)
+        if mine >= per:
+            raise HTTPException(429, "you have reached today's limit for this without a key; try again tomorrow")
+        if everyone >= total:
+            raise HTTPException(429, "the site has reached today's limit for this without a key; try again tomorrow")
+        _daily[(day, kind, who)] = mine + 1
+        _daily[(day, kind, "*")] = everyone + 1
+
+
+def reset_daily() -> None:
+    with _daily_lock:
+        _daily.clear()
+
+
+class BodyLimit:
+    """ASGI: refuse a request body past the cap, declared or streamed, before
+    a route sees it. Photos are the only large uploads."""
+
+    def __init__(self, app, upload_bytes: int = 17 * 1024 * 1024, other_bytes: int = 1024 * 1024) -> None:
+        self.app, self.upload, self.other = app, upload_bytes, other_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS"):
+            return await self.app(scope, receive, send)
+        h = {k.lower(): v for k, v in scope.get("headers") or []}
+        cap = self.upload if h.get(b"content-type", b"").startswith(b"multipart/form-data") else self.other
+        try:
+            declared = int(h.get(b"content-length", b"0"))
+        except ValueError:
+            declared = cap + 1
+        if declared > cap:
+            return await self._refuse(send)
+        seen, started, over = 0, False, False
+
+        async def counted():
+            nonlocal seen, over
+            m = await receive()
+            seen += len(m.get("body") or b"")
+            if seen > cap:
+                over = True
+                raise _TooLarge
+            return m
+
+        async def tracked(m):
+            nonlocal started
+            if over and not started:         # the framework answered for us (a 400): say what was wrong
+                started = True
+                return await self._refuse(send)
+            if over:
+                return
+            started = started or m["type"] == "http.response.start"
+            await send(m)
+
+        try:
+            await self.app(scope, counted, tracked)
+        except _TooLarge:
+            if not started:
+                await self._refuse(send)
+
+    @staticmethod
+    async def _refuse(send):
+        body = b'{"detail":"the upload is too large"}'
+        await send({"type": "http.response.start", "status": 413,
+                    "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+        await send({"type": "http.response.body", "body": body})
+
+
+class _TooLarge(Exception):
+    pass
+
 
 def _upstream(path: str) -> bool:
-    return path == "/ops/coverage" or (path.startswith("/ops/photos/") and "/thumb/" in path)
+    return path in ("/ops/coverage", "/ops/field/suggest") or (path.startswith("/ops/photos/") and "/thumb/" in path)
 
 
 def limit_for(method: str, path: str) -> tuple[str, int]:
     """(bucket, requests per minute) for a request. One bucket per class so a
     burst of map reads cannot lock an analyst out of submitting a label."""
-    if _upstream(path):
+    if _upstream(path) or (path.startswith("/ops/areas/") and (path.endswith("/opera") or (
+            method == "POST" and path.endswith("/alphaearth")))):
         return "upstream", UPSTREAM_PER_MIN
-    if path == "/ops/lookup" or path.startswith("/ops/owner/record") or path == "/ops/owner/chip":
+    if path.endswith((".zip", "/brief.html")):
+        return "heavy", HEAVY_PER_MIN
+    if path == "/ops/geocode":            # one outside lookup per request
         return "lookup", LOOKUP_PER_MIN
+    if path.startswith("/ops/corpus/"):   # parquet reads: kept off the cheap read bucket
+        return "lookup", LOOKUP_PER_MIN
+    if path in ("/ops/lookup", "/ops/owner/chip", "/ops/field/public") or path.startswith("/ops/owner/record"):
+        return "lookup", LOOKUP_PER_MIN
+    if method == "POST" and path == "/ops/field/reports":
+        return "field", FIELD_PER_MIN
     if method in ("POST", "PUT", "PATCH", "DELETE"):
         return "write", WRITE_PER_MIN
+    if path == "/feed/aircraft" or path.startswith("/feed/camera/"):
+        return "live", LIVE_PER_MIN
     if path.startswith("/feed/"):
         return "feed", FEED_PER_MIN
     return "read", READ_PER_MIN
@@ -159,6 +297,8 @@ _CONNECT = [
     "https://www.fema.gov",
     # NASA GIBS imagery tiles and time domains (Conditions map, web/src/lib/gibs.ts)
     "https://gibs.earthdata.nasa.gov",
+    # USGS National Map imagery tiles under a new assessment's square (web/src/screens/Ops.tsx)
+    "https://basemap.nationalmap.gov",
     # AWS Terrain Tiles (terrarium elevation PNGs) for the optional 3-D terrain;
     # MapLibre fetches raster-dem from a worker, so it is a connect-src. Scoped
     # to the bucket path: a bare s3.amazonaws.com would admit every bucket
@@ -192,7 +332,8 @@ def offline() -> bool:
 # instead of hanging on upstream timeouts
 _NEEDS_NETWORK = (("POST", "/ops/assess"), ("POST", "/ops/events"), ("GET", "/ops/coverage"),
                   ("GET", "/ops/areas/*/fema-assistance"), ("POST", "/ops/areas/*/reassess"),
-                  ("POST", "/ops/areas/*/response"), ("GET", "/feed/"))
+                  ("POST", "/ops/areas/*/response"), ("POST", "/ops/areas/*/alphaearth"),
+                  ("GET", "/ops/areas/*/opera"), ("GET", "/ops/geocode"), ("GET", "/feed/"))
 
 
 def needs_network(method: str, path: str) -> bool:
@@ -243,4 +384,5 @@ def security_headers(web_dist: str | None) -> dict[str, str]:
         "X-Frame-Options": "DENY",
         "Permissions-Policy": "camera=(), microphone=(), geolocation=(self), payment=()",
         "Cross-Origin-Opener-Policy": "same-origin",
+        "Strict-Transport-Security": "max-age=31536000",
     }

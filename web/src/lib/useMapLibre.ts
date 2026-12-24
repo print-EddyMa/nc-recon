@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import "./maplibreWorker";
 import { resolved } from "./theme";
 import { loadOffline, localStyle, type OfflineStatus } from "./offline";
 import { prefersReducedMotion } from "./motion";
@@ -76,6 +77,23 @@ function addBuildingDepth(map: maplibregl.Map) {
   }
 }
 
+/** CARTO's dark style draws roads in a blue-violet grey (rgb 65 71 88) that
+ * reads as a purple highlight on black. Repaint them on a neutral ramp. */
+function neutralRoads(map: maplibregl.Map) {
+  if (resolved() !== "dark") return;
+  const tone = (id: string) =>
+    /_mot_|_trunk_/.test(id) ? "#55534e" : /_pri_/.test(id) ? "#4a4844" : /_sec_/.test(id) ? "#403f3b" : "#35342f";
+  for (const l of map.getStyle()?.layers ?? []) {
+    if (l.type !== "line" || (l as { "source-layer"?: string })["source-layer"] !== "roads") continue;
+    try {
+      if (/_fill/.test(l.id)) map.setPaintProperty(l.id, "line-color", tone(l.id));
+      else if (/_case/.test(l.id)) map.setPaintProperty(l.id, "line-color", "#1d1c1a");
+    } catch {
+      /* a layer this style does not paint that way */
+    }
+  }
+}
+
 /** Creates a MapLibre map once, into the returned container ref. The basemap
  * follows the light / dark theme (switched live via setStyle). */
 export function useMapLibre({
@@ -90,6 +108,10 @@ export function useMapLibre({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [ready, setReady] = useState(false);
   const [styleEpoch, setStyleEpoch] = useState(0);
+  // false until the first full picture is on screen, so a slow connection shows
+  // "Loading map" instead of an unexplained black rectangle
+  const [drawn, setDrawn] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -131,6 +153,7 @@ export function useMapLibre({
       // `ready` false so callers fall back to their non-map view instead of the
       // whole screen crashing into the error boundary.
       if (import.meta.env.DEV) console.warn("[maplibre] init failed:", err);
+      setFailed(true);
       return undefined;
     }
     if (interactive) {
@@ -140,7 +163,11 @@ export function useMapLibre({
       );
     }
     let tiltTimer: ReturnType<typeof setTimeout> | undefined;
+    let drawnTimer: ReturnType<typeof setTimeout> | undefined;
+    map.on("style.load", () => neutralRoads(map));
+    map.once("idle", () => setDrawn(true));
     map.on("load", () => {
+      drawnTimer = setTimeout(() => setDrawn(true), 500); // "load" already means one full picture
       addBuildingDepth(map);
       // MapLibre's `compact: true` still starts EXPANDED - "compact" only
       // means "has a collapse toggle", not "starts collapsed" (see
@@ -220,6 +247,7 @@ export function useMapLibre({
 
     return () => {
       clearTimeout(tiltTimer);
+      clearTimeout(drawnTimer);
       obs.disconnect();
       mq?.removeEventListener?.("change", onSys);
       try {
@@ -229,11 +257,12 @@ export function useMapLibre({
       }
       mapRef.current = null;
       setReady(false);
+      setDrawn(false);
     };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // styleEpoch bumps after a live basemap swap so consumers can re-add overlays
-  return { containerRef, mapRef, ready, styleEpoch };
+  return { containerRef, mapRef, ready, styleEpoch, drawn, failed };
 }

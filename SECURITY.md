@@ -15,6 +15,10 @@ exposes. You will get a reply within 7 days, and a fix or a plan within 30.
 * Building-level data and addresses are behind a responder token that fails
   closed (`TERRATRIAGE_TOKEN`); the server refuses to listen beyond
   localhost without one.
+* The site at ncrecon.com runs in open mode by its owner's choice: assessed
+  areas, addresses included, open without a key. Field photos, notes, names
+  and the volunteer list still need one, and anything an anonymous visitor
+  files waits for a key holder to confirm it.
 * Owner records are private links, signed (`NCR_OWNER_SECRET`), expiring and
   revocable; the token travels in a URL fragment and a POST body, never a
   query string.

@@ -197,7 +197,7 @@ export function Segmented<T extends string>({
           title={it.title}
           className={cx(
             "pressable inline-flex items-center justify-center gap-1 rounded-sm px-2.5",
-            size === "sm" ? "h-6 text-[12px]" : "h-7 text-[13px]",
+            size === "sm" ? "h-6 text-[12px] [@media(pointer:coarse)]:h-8" : "h-7 text-[13px] [@media(pointer:coarse)]:h-9",
             value === it.id ? "bg-surface font-semibold text-ink shadow-1" : "text-ink-dim hover:text-ink",
           )}
         >

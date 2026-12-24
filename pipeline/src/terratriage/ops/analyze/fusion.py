@@ -124,11 +124,30 @@ def decide(
     probs = pool(channels, T=T)
     order = np.argsort(-probs)
     top, second = int(order[0]), int(order[1])
+    conf = float(probs[top])
     review: list[str] = []
-    if probs[top] < ab["tau"]:
-        review.append(f"LOW_CONFIDENCE_{probs[top]:.2f}")
-    if abs(top - second) > 1 and probs[second] >= ab["nonadjacent_top2_min"]:
+    m2 = next((c for c in channels if c.id == "M2" and c.available), None)
+    if m2 is not None and m2.weight > 0:
+        # the flood model knows none / damaged / destroyed: choose between those
+        # three first, then the level inside "damaged"
+        groups = [probs[0], probs[1:4].sum(), probs[4]]
+        g = int(np.argmax(groups))
+        top = (0, 1 + int(np.argmax(probs[1:4])), 4)[g]
+        second = next(int(k) for k in order if k != top)
+        conf = float(groups[g])
+        if g == 1:
+            review.append("DAMAGED_LEVEL_NOT_SET")
+        elif g == 0 and 1 - groups[0] >= ab["m2_review_damage_at"]:
+            review.append(f"POSSIBLE_DAMAGE_{1 - groups[0]:.2f}")
+    elif abs(top - second) > 1 and probs[second] >= ab["nonadjacent_top2_min"]:
         review.append(f"NONADJACENT_{FEMA[top].upper()}_VS_{FEMA[second].upper()}")
+    if m2 is not None and m2.weight == 0 and top < FEMA.index("minor"):
+        # a second look only: the call stands, a person checks it
+        signal = 1 - m2.detail["outcomes"]["no_damage"]
+        if signal >= ab["m2_review_damage_at"]:
+            review.append(f"POSSIBLE_DAMAGE_{signal:.2f}")
+    if conf < ab["tau"]:
+        review.insert(0, f"LOW_CONFIDENCE_{conf:.2f}")
     pset = None
     if qhat is not None:
         from .calibration import aps_sets
@@ -143,7 +162,8 @@ def decide(
     by_id = {c.id: c for c in channels}
     for k in keys:
         c = by_id.get(k)
-        if c is None or not c.available:
+        replaced = c is not None and str(c.unavailable_reason).startswith("REPLACED_BY_")
+        if (c is None or not c.available) and not replaced:
             review.append(f"KEY_CHANNEL_{k}_UNAVAILABLE")
     reasons = list(extra_reasons or [])
     for c in channels:
@@ -154,7 +174,7 @@ def decide(
     # de-duplicate, keep order
     seen: set[str] = set()
     reasons = [r for r in reasons if not (r in seen or seen.add(r))]
-    return Verdict(probs, top, float(probs[top]), bool(review), review, reasons, pset, channels)
+    return Verdict(probs, top, conf, bool(review), review, reasons, pset, channels)
 
 
 def expected_class(probs: np.ndarray) -> float:

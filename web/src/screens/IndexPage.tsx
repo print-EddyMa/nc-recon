@@ -101,13 +101,11 @@ export default function IndexPage() {
           <div>
             <HeroTitle>The NC Recon Index</HeroTitle>
             <p className="mt-5 max-w-[50ch] text-lg leading-relaxed text-ink-dim">
-              Preliminary damage counts for every area NC Recon has assessed from public imagery, each with an 80% range.
-              Nothing here describes any one building. Newsrooms, aid groups and other apps can read the same
-              records as JSON.
+              Preliminary damage counts for every area assessed, each with an 80% range.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
               <a className="btn-pill primary" href={indexUrl()}>
-                Read the JSON
+                Download as JSON
               </a>
               <a className="btn-pill" href="#/check">
                 Check a street

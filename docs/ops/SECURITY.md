@@ -64,6 +64,28 @@ must still do. The checks that keep these properties true are in
   requests carry a User-Agent naming the project, never a personal contact
   unless an operator sets `NCR_CONTACT`.
 
+### An open server (NCR_OPEN_ACCESS=1, ncrecon.com since December 2026)
+
+Anyone can use every screen without a key. What a visitor writes is kept apart
+from official work, and what could expose a household still needs a key:
+
+| Visitor does | What happens |
+|---|---|
+| Files a field report | Stored as unconfirmed; it moves no map, count or packet until a key holder confirms it |
+| Reads field reports | Level, date and a place rounded to about 100 m. Notes, names and photos need a key |
+| Labels a building or answers in Verify | Saved as a suggestion (`labels/public/`, marked public); never ground truth or consensus |
+| Runs assessments, events, baselines, AI calls | Daily limits per address and in total (`guard.PUBLIC_DAILY`, override with `NCR_PUBLIC_DAILY_<KIND>=per,total`) |
+| Stops a run | Only the one who started it, or a key |
+| Confirms a report, voids a record, manages keys, deletes an area, downloads the volunteer list | Needs a key |
+
+Building-level damage and street addresses of assessed areas are visible to
+anyone in this mode. That is the owner's choice; unset `NCR_OPEN_ACCESS` and
+`NCR_PUBLIC_READ` to close it.
+
+Also: request bodies are capped (17 MB uploads, 1 MB otherwise), zips and briefs
+have their own rate limit, the Worker refuses changes sent from other sites,
+HSTS is on, and every page has a content security policy.
+
 ## Findings in this review
 
 | Severity | Finding | Status |

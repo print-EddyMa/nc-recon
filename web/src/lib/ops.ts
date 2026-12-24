@@ -54,24 +54,24 @@ export interface Evidence {
 
 export interface OpsProps {
   ncr_id: string;
-  source_ids: Record<string, string | number>;
   footprint_source: string | null;
   area_m2?: number;
   centroid: [number, number];
-  usng_1m: string;
   usng_10m: string;
   damage_level: FemaClass | null;
+  /** a confirmed inspector call from a field photo (it replaces the imagery call) */
+  field_level?: FemaClass;
+  field_utc?: string;
   damage_probs: Record<FemaClass, number> | null;
   confidence: number | null;
   needs_review: boolean;
   review_reasons: string[];
-  prediction_set: FemaClass[] | null;
-  reason_codes: string[];
   evidence: Evidence[];
-  evidence_unavailable: Record<string, string>;
   occupancy: string | null;
   primary_occupancy?: string | null;
   flags: Record<string, boolean>;
+  /** 0 to 1: how likely the flood model puts any damage; orders the review list */
+  damage_signal?: number | null;
   occupants?: {
     nsi_estimate?: number;
     usa_structures_median?: number | null;
@@ -96,6 +96,7 @@ export interface OpsRunProps {
   generated_utc: string;
   disclaimer: string;
   event: { id: string; name: string; declarations: string[]; incident_begin: string };
+  hazards?: string[];
   aoi: {
     id: string;
     /** the name an analyst gave the area, when one was recorded */
@@ -110,7 +111,7 @@ export interface OpsRunProps {
   expected_counts_80pct: Record<FemaClass, [number, number]>;
   n_structures: number;
   n_needs_review: number;
-  not_assessed: { total: number; residential: number };
+  not_assessed: { total: number; residential: number; inventory?: "read" | "unavailable" };
   calibration: Record<string, string | number>;
   warnings: string[];
   provenance: Record<string, unknown>;
@@ -148,6 +149,11 @@ export interface HealthRow {
   data_age_s: number | null;
   detail: string;
   checked_utc: string;
+  /** licence or terms as recorded in DATA_SOURCES.md */
+  license?: string;
+  homepage?: string;
+  /** what NC Recon uses the source for */
+  used_for?: string;
 }
 
 const TOKEN_KEY = "terratriage:responderToken";
@@ -200,7 +206,7 @@ async function getJSON<T>(path: string, auth = false): Promise<T> {
 
 export const loadOpsAreas = () => getJSON<OpsAreaSummary[]>("/ops/areas");
 export const loadOpsArea = (id: string) =>
-  getJSON<OpsCollection>(`/ops/areas/${encodeURIComponent(id)}`, true);
+  getJSON<OpsCollection>(`/ops/areas/${encodeURIComponent(id)}?view=app`, true);
 export interface HealthBoard {
   checked_utc: string;
   sources: HealthRow[];
@@ -209,7 +215,6 @@ export interface HealthBoard {
 }
 export const loadHealth = (recheck = false) =>
   getJSON<HealthBoard>(`/ops/health${recheck ? "?recheck=1" : ""}`);
-export const loadReport = () => getJSON<Record<string, unknown>>("/ops/report");
 export const loadLabels = (area: string) =>
   getJSON<{ ncr_id: string; label: string; labeler: string }[]>(
     `/ops/labels/${encodeURIComponent(area)}`,
@@ -472,7 +477,7 @@ export async function postLabel(body: {
   label: string;
   labeler: string;
   notes?: string;
-}): Promise<{ ok: boolean; aoi_role: string }> {
+}): Promise<{ ok: boolean; aoi_role: string; /** filed without a key: kept apart from ground truth */ suggestion?: boolean }> {
   const r = await fetch(`${API_URL}/ops/labels`, {
     method: "POST",
     headers: { "content-type": "application/json", ...authHeaders() },
@@ -527,9 +532,17 @@ export const pSevere = (p: OpsProps) =>
 export const occupantsOf = (p: OpsProps): number =>
   p.occupants?.nsi_estimate ?? p.occupants?.usa_structures_median ?? 0;
 
-/** Review order: P(>= Major) x expected occupants (occupied homes first). */
-export const reviewPriority = (p: OpsProps) =>
-  pSevere(p) * Math.max(0.5, occupantsOf(p));
+/** The chance the review list shows and sorts by: the flood model's signal
+ * where it ran, otherwise P(>= Major). */
+export const reviewChance = (p: OpsProps) => p.damage_signal ?? pSevere(p);
+
+/** Review order: that chance where the flood model ran, otherwise
+ * P(>= Major) x expected occupants (occupied homes first). */
+export function reviewOrder(ps: OpsProps[]): OpsProps[] {
+  const signal = ps.some((p) => p.damage_signal != null);
+  const key = (p: OpsProps) => (signal ? reviewChance(p) : pSevere(p) * Math.max(0.5, occupantsOf(p)));
+  return [...ps].sort((a, b) => key(b) - key(a));
+}
 
 export function fmtAge(s: number | null): string {
   if (s == null) return "";
@@ -552,6 +565,8 @@ export interface OpsEvent {
   pre_window: [string, string];
   post_window: [string, string];
   post_sources: string[];
+  /** hazard ids (config/hazards.yaml) */
+  hazards?: string[];
   aois: { id: string; role: string; county: string; center: [number, number] }[];
 }
 
@@ -642,6 +657,7 @@ export const createEvent = (body: {
   incident_begin: string;
   disaster_numbers: number[];
   eri_prefix?: string;
+  hazards?: string[];
 }) => postJSON<OpsEvent>("/ops/events", body);
 
 export const POST_SOURCE_LABEL: Record<string, string> = {

@@ -193,8 +193,42 @@ class DamageModel(Connector):
 
 
 def connectors() -> list[Connector]:
+    from . import live_feeds
+
     return [DamageModel(), USGSWater(), NWPS(), FIMAN(), NWSAlerts(), OpenFEMA(), NSI(), USAStructures(), NCOrthos(),
-            ERI(), NCEMPeakStage(), CAPPhotos(), NCLidar(), DukeOutages(), FEMAShelters(), USGSLegacy(), GEE(), Earthdata()]
+            ERI(), NCEMPeakStage(), CAPPhotos(), NCLidar(), DukeOutages(), FEMAShelters(), USGSLegacy(), GEE(),
+            Earthdata()] + live_feeds.connectors() + _earth_observation()
+
+
+def _earth_observation() -> list[Connector]:
+    from .alphaearth import AlphaEarth
+    from .opera import OPERA
+
+    return [AlphaEarth(), OPERA()]
+
+
+# What NC Recon uses each source for, shown on the Sources page beside its
+# licence. A connector may carry its own `used_for` instead.
+USED_FOR = {
+    "damage_model": "Assess: imagery damage classifier for every structure",
+    "usgs_water": "Conditions map: stream gauges; Assess: flood context",
+    "nwps": "Conditions map: river flood forecasts and categories",
+    "fiman": "Conditions map: NC flood gauges with FIMAN categories",
+    "nws_alerts": "Conditions map: watches, warnings and advisories",
+    "openfema": "Disaster declarations and FEMA household assistance context",
+    "nsi": "Building inventory: occupancy, stories, foundation, value",
+    "usa_structures": "Building footprints for every assessed area",
+    "nc_orthos": "Before and after aerial imagery (NC OneMap)",
+    "noaa_eri": "After imagery: NOAA emergency response aerials",
+    "ncem_peak_stage": "Flood depth evidence from published crests",
+    "cap_photos": "Verify: Civil Air Patrol photos beside each building",
+    "nc_lidar_2025": "Ground change around buildings (lidar before and after)",
+    "duke_outages": "Conditions map: power outages by county",
+    "fema_shelters": "Conditions map: open shelters",
+    "usgs_waterservices_legacy": "Nothing (shown to track the decommissioning)",
+    "google_earth_engine": "Future: satellite time series (needs an account)",
+    "nasa_earthdata": "Future: OPERA water and disturbance maps (needs a login)",
+}
 
 
 def run(write: bool = True) -> list[Health]:
@@ -217,9 +251,15 @@ def run(write: bool = True) -> list[Health]:
         # atomic: the API serves this file while a refresh is rewriting it
         path = os.path.join(out, "health.json")
         with open(f"{path}.tmp", "w", encoding="utf-8") as fh:
-            json.dump({"checked_utc": utc_now(), "sources": [h.to_dict() for h in res]}, fh, indent=2)
+            json.dump({"checked_utc": utc_now(), "sources": [_describe(c, h) for c, h in zip(cs, res)]}, fh, indent=2)
         os.replace(f"{path}.tmp", path)
     return res
+
+
+def _describe(c: Connector, h: Health) -> dict:
+    """A health row plus what the Sources page shows beside it."""
+    return {**h.to_dict(), "license": c.license, "homepage": c.homepage,
+            "used_for": getattr(c, "used_for", "") or USED_FOR.get(c.name, "")}
 
 
 def print_table(res: list[Health]) -> None:

@@ -437,6 +437,7 @@
 .maplibregl-ctrl-attrib {
   background: rgb(var(--surface) / 0.85) !important;
   border-radius: 6px 0 0 0 !important;
+  color: rgb(var(--ink-dim)) !important;
 }
 .maplibregl-ctrl-attrib a {
   color: rgb(var(--ink-dim)) !important;

@@ -9,66 +9,26 @@
 NC Recon calls the damage to every building from public imagery, lidar and field records, checks its own work, and tells search teams where to start.</p>
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=NxaThnvTAm4"><b>▶ Watch the Congressional App Challenge video</b></a>
+  <a href="https://ncrecon.com"><b>ncrecon.com</b></a> ·
+  <a href="https://ncrecon.com/app/"><b>Open the app</b></a> ·
+  <a href="https://www.youtube.com/watch?v=NxaThnvTAm4">Video</a>
 </p>
-
-<p align="center">
-  <a href="https://www.congressionalappchallenge.us/"><img alt="Congressional App Challenge 2026" src="https://img.shields.io/badge/Congressional_App_Challenge-2026-0A3161?style=for-the-badge"></a>
-  <a href="https://www.youtube.com/watch?v=NxaThnvTAm4"><img alt="Video on YouTube" src="https://img.shields.io/badge/Video-YouTube-FF0000?style=for-the-badge&logo=youtube&logoColor=white"></a>
-  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=for-the-badge"></a>
-</p>
-<p align="center">
-  <a href="https://github.com/print-EddyMa/nc-recon/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/print-EddyMa/nc-recon/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Tests: 364 passing" src="https://img.shields.io/badge/tests-364_passing-2ea44f">
-  <img alt="Self-checks on every assessment" src="https://img.shields.io/badge/self--checks-every_assessment-FF5A1F">
-  <img alt="Python 3.13" src="https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white">
-  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white">
-  <img alt="React 19" src="https://img.shields.io/badge/React_19-20232A?logo=react&logoColor=61DAFB">
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white">
-  <img alt="MapLibre GL" src="https://img.shields.io/badge/MapLibre_GL-396CB2?logo=maplibre&logoColor=white">
-  <img alt="deck.gl" src="https://img.shields.io/badge/deck.gl-000000">
-  <img alt="three.js" src="https://img.shields.io/badge/three.js-000000?logo=threedotjs&logoColor=white">
-  <img alt="ONNX Runtime" src="https://img.shields.io/badge/ONNX_Runtime-005CED?logo=onnx&logoColor=white">
-  <img alt="PyTorch" src="https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white">
-  <img alt="Claude API, optional" src="https://img.shields.io/badge/Claude_API-optional-D97757?logo=claude&logoColor=white">
-  <img alt="Docker" src="https://img.shields.io/badge/Docker-one_command-2496ED?logo=docker&logoColor=white">
-</p>
-<p align="center"><sub>
-  Data: <a href="https://www.fema.gov/about/openfema">OpenFEMA</a> ·
-  <a href="https://gis-fema.hub.arcgis.com/">FEMA USA Structures</a> ·
-  <a href="https://www.hec.usace.army.mil/confluence/nsi">USACE NSI</a> ·
-  <a href="https://www.nconemap.gov/">NC OneMap</a> ·
-  <a href="https://storms.ngs.noaa.gov/">NOAA NGS imagery</a> ·
-  <a href="https://www.usgs.gov/3d-elevation-program">USGS 3DEP</a> ·
-  <a href="https://waterdata.usgs.gov/">USGS Water Data</a> ·
-  <a href="https://water.noaa.gov/">NOAA NWPS</a> ·
-  <a href="https://www.weather.gov/">NWS</a> ·
-  <a href="https://nasa-gibs.github.io/gibs-api-docs/">NASA GIBS</a> ·
-  <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> ·
-  <a href="https://www.fire.ca.gov/">CAL FIRE DINS</a> ·
-  <a href="https://gocivilairpatrol.com/">Civil Air Patrol</a>
-</sub></p>
 
 <p align="center">
   <img src="docs/media/hero.jpg" alt="The NC Recon scan ring crossing the Swannanoa valley after Hurricane Helene, buildings rising as they are read" width="100%">
 </p>
 <p align="center"><sub>Swannanoa, North Carolina, after Hurricane Helene: 893 buildings read in 88 seconds on one laptop. Real terrain (USGS 3DEP) and imagery (NC OneMap).</sub></p>
 
-<p align="center">
-  <a href="https://www.youtube.com/watch?v=NxaThnvTAm4"><img src="docs/media/youtube-thumbnail.jpg" alt="Watch the NC Recon Congressional App Challenge video on YouTube" width="720"></a><br>
-  <a href="https://www.youtube.com/watch?v=NxaThnvTAm4"><b>▶ Watch on YouTube</b></a>
-</p>
-
 <table>
   <tr>
-    <td width="33%"><img src="docs/media/app-checks.jpg" alt="Self-checks for the Swannanoa assessment: passed with warnings, each check with its margin"></td>
-    <td width="33%"><img src="docs/media/app-brief.jpg" alt="The situation brief for Swannanoa, every figure tied to numbered evidence"></td>
-    <td width="33%"><img src="docs/media/app-conditions.jpg" alt="Conditions map of North Carolina with NASA VIIRS true colour imagery and live river gauges"></td>
+    <td width="33%"><img src="docs/media/app-assess.jpg" alt="An assessed area: damage by level and the buildings that need a person"></td>
+    <td width="33%"><img src="docs/media/app-respond.jpg" alt="The response plan: lifelines, search order and landing sites"></td>
+    <td width="33%"><img src="docs/media/app-conditions.jpg" alt="Live alerts, river levels and closed roads across North Carolina"></td>
   </tr>
   <tr>
-    <td><sub><b>Self-check.</b> Every assessment checks itself and shows its margin.</sub></td>
-    <td><sub><b>Brief.</b> Six lines, every figure traced to evidence.</sub></td>
-    <td><sub><b>Watch.</b> Live North Carolina conditions with NASA imagery.</sub></td>
+    <td><sub><b>Assess.</b> Every building, with the ones a person should check first.</sub></td>
+    <td><sub><b>Respond.</b> Lifelines, who is cut off, where to search first.</sub></td>
+    <td><sub><b>Conditions.</b> Alerts, rivers and closed roads, live.</sub></td>
   </tr>
 </table>
 
@@ -107,21 +67,8 @@ Pilots and questions: **ma.eddy.work@gmail.com**.
   item whose numbers do not trace. The pattern comes from
   [Canary](https://github.com/print-EddyMa/Canary).
 * **Watch.** Before the storm: NWS alerts, river forecasts and gauges, power,
-  shelters and road closures for North Carolina, with NASA GIBS imagery
-  (GOES-East every 10 minutes, VIIRS true colour, IMERG rain, SMAP soil
-  moisture, OPERA surface water and Sentinel-1 radar).
+  shelters and road closures for North Carolina, with NASA satellite imagery.
 * **Offline (beta).** Carry an assessed area to a field laptop with no network.
-
-## Who it's for
-
-| | What they get |
-|---|---|
-| Emergency management (counties, states, tribes) | Damage counts the day imagery arrives; the IDA packet; ranked search sectors |
-| Insurers and lenders | A call per building with its evidence, from a method you can inspect and re-run |
-| National Guard and responders | An offline field kit, TAK-ready KML, USNG sectors, landing-zone candidates |
-| Aid groups and nonprofits | Area-level counts for targeting cash and supplies, never one home |
-| Researchers and AI labs | Calls checked by people, field records to compare against, fresh test sets |
-| Residents | Through a county or legal aid partner: their street, and a private record of their home |
 
 ## Results so far
 
@@ -133,15 +80,21 @@ Pilots and questions: **ma.eddy.work@gmail.com**.
 * **Swannanoa, Hurricane Helene:** 893 buildings in 88 seconds on one laptop.
   Flood is harder: water inside a house does not show from above, so NC Recon
   found 15 of the 64 homes county search teams recorded as Major or
-  Destroyed. Flood accuracy is still being validated, and every severe call
-  goes to people before it counts.
+  Destroyed, and every severe call goes to people before it counts.
+* **Barnardsville, Hurricane Helene (flood and landslide, one test):** of 390
+  buildings NC Recon called damaged, 44 were on the county's damage list, about
+  the same as chance, and it found 44 of the 108 that were. A flood model we
+  trained was right more often (13 of 30) but missed more, so by the rule set
+  before the test it makes no calls. It only points people to buildings worth a
+  second look. Details: [`docs/model/FLOOD_MODEL.md`](docs/model/FLOOD_MODEL.md).
 
 ## Models
 
 | Model | What it does | Where it is used | How well it is known |
 |---|---|---|---|
 | **ncrecon-dmg-v0** (NC Recon's own) | Before and after chips of each building, a frozen ResNet-18 and a logistic regression, five FEMA damage levels. Trained only on public-domain imagery (USDA NAIP, NOAA NGS) and CAL FIRE labels. | Wildfire, replacing the general model | Eaton fire, one pre-registered held-out test: precision 95.7%, recall 94.2%, 2,246 buildings. [Model card](docs/model/MODEL_CARD.md) |
-| **General image model** (xView2 baseline, CMU SEI, BSD-3) | A Keras classifier exported to ONNX, read on onnxruntime. Released as a checked download (SHA-256 `711fbdd4…`). | Flood and wind (channel E1) | Trained on xBD (non-commercial terms). Flood accuracy is still being validated. [Weights](pipeline/weights/README.md) |
+| **General image model** (xView2 baseline, CMU SEI, BSD-3) | A Keras classifier exported to ONNX, read on onnxruntime. Released as a checked download (SHA-256 `711fbdd4…`). | Flood and wind (channel E1) | Trained on xBD (non-commercial terms). Close to chance on flood and landslide damage in our one test. [Weights](pipeline/weights/README.md) |
+| **ncrecon-flood-v1** (NC Recon's own) | The same method trained on Buncombe County's Helene damage points. | North Carolina floods and landslides: sends buildings to review and orders the list, never makes a call | Did not meet its pre-set rule. Weights are not published. [Result](docs/model/FLOOD_MODEL.md) |
 | **Change signal** (E2) | Pixel change inside each footprint against the whole town, on a co-registered pair. Switched off when the pair is misaligned by more than 1 pixel. | Every hazard | An independent second route the self-checks compare against. |
 | **Context channels** | Blue tarps (E4), published river crests for flood depth (E5), lidar ground change (E6), hazard footprints (fire perimeters, ShakeMap, landslides). | Per hazard | Each reports when it is unavailable and why. |
 | **Fusion** | Combines the channels into a probability per level with an 80% interval, and routes uncertain and severe calls to people. | Every assessment | Probabilities are not yet calibrated on ground truth; ranges are wider than shown. |
@@ -164,6 +117,11 @@ Everything NC Recon reads is public. The main sources:
 Every source with its endpoint, licence, datum and caveats: [`docs/ops/DATA_SOURCES.md`](docs/ops/DATA_SOURCES.md). Licences and attribution: [`LICENSES.md`](LICENSES.md).
 
 ## Get started
+
+### Try it live
+
+**[ncrecon.com/app](https://ncrecon.com/app/)** is the full app, open to everyone. It runs from the team's own computer
+behind Cloudflare ([`deploy/home/`](deploy/home/README.md)), so it can be offline at times.
 
 ### Run it (one container, HTTPS, both models built in)
 
@@ -205,7 +163,7 @@ runs and says that channel is off.
 
 * Launch checklist (ready, and what still needs a person): [`docs/LAUNCH.md`](docs/LAUNCH.md)
 * Event playbook: [`docs/ops/OPERATIONS.md`](docs/ops/OPERATIONS.md)
-* Deployment and configuration: [`docs/ops/DEPLOYMENT.md`](docs/ops/DEPLOYMENT.md)
+* Deployment and configuration: [`docs/ops/DEPLOYMENT.md`](docs/ops/DEPLOYMENT.md); the live site: [`deploy/home/README.md`](deploy/home/README.md)
 * Any hazard, any state: [`docs/ops/ANY_HAZARD.md`](docs/ops/ANY_HAZARD.md)
 * Offline field packs: [`docs/ops/OFFLINE.md`](docs/ops/OFFLINE.md)
 * Response products: [`docs/response/README.md`](docs/response/README.md)
@@ -213,7 +171,6 @@ runs and says that channel is off.
 * Models: [`docs/model/MODEL_CARD.md`](docs/model/MODEL_CARD.md), [`MODEL_CARD.md`](MODEL_CARD.md), [`BIAS_AUDIT.md`](BIAS_AUDIT.md)
 * Data sources and licences: [`docs/ops/DATA_SOURCES.md`](docs/ops/DATA_SOURCES.md), [`LICENSES.md`](LICENSES.md)
 * Design system: [`DESIGN.md`](DESIGN.md)
-* Website: [`site/`](site/) (`python3 site/build.py`)
 
 ## Layout
 
@@ -223,8 +180,8 @@ pipeline/
   src/terratriage/ops/      plan, collect, process, analyze, disseminate, response, model, offline
   config/                   events, hazards, context rules, crosswalks, FEMA damage matrix
   tests/                    pytest (offline)
-web/                        React app: Assess, Verify, Conditions, Help; public check, index, owner record
-site/                       the public website
+web/                        React app: Assess, Field, County, Verify, Conditions, Help; the home page in web/home
+deploy/                     Cloudflare Worker and the live server
 docs/                       operations, deployment, models, data
 ```
 
