@@ -46,9 +46,11 @@ app keeps the calls it had. Those calls are weak too: 1 in 9 was right, about
 the same as picking buildings at random here (108 of 974). The app and the
 exports say so.
 
-Two limits on the test: the federal building inventory was offline, so outlines
-came from USA Structures and OpenStreetMap only, and county points are a record
-of damage people reported or marked, not a full survey.
+Three limits on the test. The federal building inventory was offline, so
+outlines came from USA Structures and OpenStreetMap only. The two photos were
+1.38 pixels apart, over the 1 pixel limit, so pixel change was off and "before"
+is the photo classifier nearly alone. And county points are a record of damage
+people reported or marked, not a full survey.
 
 ## What the model is used for instead
 

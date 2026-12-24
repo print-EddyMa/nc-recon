@@ -532,10 +532,17 @@ export const pSevere = (p: OpsProps) =>
 export const occupantsOf = (p: OpsProps): number =>
   p.occupants?.nsi_estimate ?? p.occupants?.usa_structures_median ?? 0;
 
-/** Review order: the flood model's signal where it ran, otherwise
+/** The chance the review list shows and sorts by: the flood model's signal
+ * where it ran, otherwise P(>= Major). */
+export const reviewChance = (p: OpsProps) => p.damage_signal ?? pSevere(p);
+
+/** Review order: that chance where the flood model ran, otherwise
  * P(>= Major) x expected occupants (occupied homes first). */
-export const reviewPriority = (p: OpsProps) =>
-  p.damage_signal ?? pSevere(p) * Math.max(0.5, occupantsOf(p));
+export function reviewOrder(ps: OpsProps[]): OpsProps[] {
+  const signal = ps.some((p) => p.damage_signal != null);
+  const key = (p: OpsProps) => (signal ? reviewChance(p) : pSevere(p) * Math.max(0.5, occupantsOf(p)));
+  return [...ps].sort((a, b) => key(b) - key(a));
+}
 
 export function fmtAge(s: number | null): string {
   if (s == null) return "";

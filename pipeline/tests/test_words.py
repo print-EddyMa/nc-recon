@@ -44,3 +44,8 @@ def test_every_run_warning_reads_as_a_sentence_or_not_at_all():
     assert out[3] is None and out[5] is None and out[6] is None
     for t in filter(None, out):
         assert not re.search(r"\b[EM][1-9]\b|https?:|\.npz|NSI", t), t
+
+
+def test_flood_figures_always_carry_their_measured_accuracy():
+    assert "1 in 9" in words.flood_note(["riverine_flood", "wind"]) and "1 in 9" in words.flood_note(["landslide"])
+    assert words.flood_note(["wildfire"]) == "" and words.flood_note(None) == ""

@@ -82,6 +82,16 @@ def pair(reason: str) -> str | None:
     return None
 
 
+FLOOD = {"riverine_flood", "flash_flood", "landslide"}
+FLOOD_NOTE = ("Flood and landslide damage is hard to see from above. In our one independent test (Barnardsville, NC), "
+              "1 in 9 damage calls was right. Use these figures to choose where to look, not as a count.")
+
+
+def flood_note(hazards: list[str] | None) -> str:
+    """The measured accuracy (docs/model/FLOOD_MODEL.md), for every page that leads with a damage figure."""
+    return FLOOD_NOTE if FLOOD & set(hazards or []) else ""
+
+
 def warning(w: str) -> str | None:
     m = re.match(r"(\d+) NSI structure points have no footprint", w)
     if m:
@@ -99,10 +109,10 @@ def warning(w: str) -> str | None:
     m = re.match(r"flood model \(M2\): (\d+) of (\d+) buildings scored", w)
     if m:
         return None if m.group(1) == m.group(2) else (
-            f"The flood model could read {int(m.group(1)):,} of {int(m.group(2)):,} buildings. The rest used the "
-            "general photo classifier.")
+            f"The flood model could read {int(m.group(1)):,} of {int(m.group(2)):,} buildings. The rest got no "
+            "second look.")
     if w.startswith("flood model (M2) unavailable"):
-        return "The flood model was not available, so the general photo classifier was used."
+        return "The flood model was not available, so no building got a second look from it."
     if re.match(r"hazard footprint|flood depth \(E5\)|NCEM peak stage|lidar ground change \(E6\)", w) or (
             "no NCEM peak-stage layer" in w):
         return None

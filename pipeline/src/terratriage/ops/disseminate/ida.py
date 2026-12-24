@@ -90,7 +90,7 @@ def validation_note(hazards: list[str], audience: str = "state") -> str:
                 "CAL FIRE inspections: for Major or Destroyed, precision 0.957 and recall 0.942 on 2,246 buildings. "
                 "The middle levels (Affected, Minor) are weaker, and the full pipeline has not yet been scored on a "
                 "new fire. " + TAIL[audience][0])
-    if set(hazards) & {"riverine_flood", "flash_flood", "landslide"}:
+    if words.flood_note(hazards):
         return ("Flooding and landslides: checked once against county records (Barnardsville, NC, after Helene, 974 "
                 "buildings), 44 of the 390 buildings NC Recon called Minor or worse were on the county's damage list, "
                 "which is no better than chance, and 44 of the 108 damaged buildings were called. Water inside a "

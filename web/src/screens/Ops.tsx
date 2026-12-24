@@ -48,10 +48,10 @@ import {
   openBrief,
   opsRequestHeaders,
   postLabel,
-  pSevere,
   reassessArea,
   publicUrl,
-  reviewPriority,
+  reviewChance,
+  reviewOrder,
   responderToken,
   setLabelerName,
   submitAssessment,
@@ -373,10 +373,7 @@ export default function Ops({
 
   const queue = useMemo(
     () =>
-      (fc?.features ?? [])
-        .map((f) => f.properties)
-        .filter((p) => isOpen(p, labels))
-        .sort((a, b) => reviewPriority(b) - reviewPriority(a)),
+      reviewOrder((fc?.features ?? []).map((f) => f.properties).filter((p) => isOpen(p, labels))),
     [fc, labels],
   );
 
@@ -1518,8 +1515,8 @@ function AreaOverview({
       </div>
       {hazardsOf(p).some((h) => ["riverine_flood", "flash_flood", "landslide"].includes(h)) && (
         <p className="mt-3 text-[13px] leading-snug text-ink-dim">
-          Flood damage is hard to see from above. In the one area checked against county records, 1 in 9 damage calls was right. Use this
-          to choose where to look, not as a count.
+          Flood damage is hard to see from above. In our one independent test (Barnardsville), 1 in 9 damage calls was right. Use this to
+          choose where to look, not as a count.
         </p>
       )}
 
@@ -1830,7 +1827,7 @@ function ReviewList({
               </span>
               <span className="tnum flex-1 truncate font-mono text-[12px] text-ink-dim">{p.usng_10m}</span>
               <span className="tnum font-mono text-xs text-ink-dim">
-                {((signal ? (p.damage_signal ?? 0) : pSevere(p)) * 100).toFixed(0)}%<span className="sr-only">{signal ? " damage signal" : " chance of Major or Destroyed"}</span>
+                {(reviewChance(p) * 100).toFixed(0)}%<span className="sr-only">{signal ? " damage signal" : " chance of Major or Destroyed"}</span>
               </span>
               <span className="tnum w-14 text-right font-mono text-xs text-ink-faint">{occupantsOf(p)}<span className="sr-only"> people</span></span>
             </button>
@@ -1917,7 +1914,7 @@ const EVIDENCE: Record<string, string> = {
   E6: "Ground change (lidar)",
   H: "Storm footprint",
   M1: "NC Recon damage model",
-  M2: "NC Recon flood model",
+  M2: "Second look (flood model)",
 };
 function evidenceSays(e: OpsProps["evidence"][number]): string {
   if (!e.available) {

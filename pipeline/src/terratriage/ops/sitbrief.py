@@ -30,6 +30,8 @@ from typing import Any
 
 from . import DISCLAIMER, OPS_OUT
 from .analyze.classes import FEMA, FEMA_LABEL
+from .disseminate import words
+from .disseminate.ida import _hazards
 
 SAFETY = "Decision support. Verify on the ground."
 MODEL = os.environ.get("NCR_SITBRIEF_MODEL", "claude-opus-5-5")
@@ -243,6 +245,7 @@ def _gather(area: str, out_dir: str | None = None) -> tuple[list[dict], dict[str
 
     mtimes = tuple((f, os.path.getmtime(os.path.join(out, f))) for f in files)
     meta = {"area": area, "run_id": run_id, "where": where, "n_features": len(fc.get("features") or []),
+            "flood_note": words.flood_note(_hazards(fc, None)) if fc.get("features") else "",
             "no_inventory": (P.get("not_assessed") or {}).get("inventory") == "unavailable",
             "fingerprint": (run_id, mtimes)}
     return L.items, L.by_key, meta
@@ -477,6 +480,9 @@ def _write_rules(K: dict[str, dict], meta: dict) -> list[dict]:
 
 def _result(meta: dict, ev: list[dict], items: list[dict], written_by: str, model: str | None,
             tr: dict, **extra: Any) -> dict:
+    if meta.get("flood_note"):
+        # whoever wrote it, the first item carries the measured accuracy
+        items = [{**items[0], "text": f"{items[0]['text']} {meta['flood_note']}"}, *items[1:]] if items else items
     return {"area": meta["area"], "run_id": meta["run_id"], "items": items, "evidence": ev,
             "written_by": written_by, "model": model, "traced": tr["traced"], "total": tr["total"],
             "untraced": tr["untraced"], "dropped": [], "ai_error": None, "ai_available": ai_status()[0],

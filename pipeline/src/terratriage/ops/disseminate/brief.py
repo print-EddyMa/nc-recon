@@ -87,6 +87,9 @@ def brief(area: str) -> str:
                  f"{ua.get('structures', 0)} homes with about {round(ua.get('occupants_nsi', 0))} residents could not "
                  "be assessed."
                  + (" Seasonal homes are counted as occupied." if "UNADJUSTED" in imp["occupancy_adjustment"] else ""))
+    from .ida import _hazards
+
+    note = words.flood_note(_hazards(fc, None)) if fc["features"] else ""
     rows = "".join(
         f'<tr><td><span class="sw" style="background:{COLORS[c]}"></span>{FEMA_LABEL[c]}</td>'
         f'<td class="n">{round(ec[c])}</td><td class="n">{" to ".join(map(str, rng.get(c, [])))}</td></tr>'
@@ -139,7 +142,7 @@ ul{{font:12px system-ui,sans-serif;padding-left:18px}}
 <h1>Situation brief: {html.escape(name)}</h1>
 <div class="meta">{html.escape(P['event']['name'])} · {', '.join(P['event']['declarations'])} · {now}</div>
 <div class="disc">{html.escape(DISCLAIMER)}</div>
-<h2>Bottom line</h2><p class="bluf">{bluf}</p>
+<h2>Bottom line</h2><p class="bluf">{bluf}</p>{f"<p>{note}</p>" if note else ""}
 <h2>Map</h2>{_svg_map(fc)}
 <p class="meta">Each dot is a building at its most likely level. Dark dots were not assessed. A blue ring means a person should check it.</p>
 <h2>Structures by damage level</h2>
