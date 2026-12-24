@@ -79,6 +79,7 @@ video/*
 !video/launch/
 video/launch/*
 !video/launch/*.py
+!video/launch/*.mjs
 !video/launch/*.md
 docs/CAC_SUBMISSION_QA.md
 docs/CAC_VIDEO_SCRIPT.md
@@ -104,6 +105,8 @@ reports/Groma launchable product ideas.md
 
 # demo video for /video/ (20 MB, rebuilt by video/launch/compose_demo.py + render.py)
 site/video/*.mp4
+# the 30 s film for /film/ (video/launch/score_v9.py)
+site/film/*.mp4
 
 # home page art sources, read by site/assets/home_art.py (links in site/assets/web/home/CREDITS.txt)
 site/assets/src_home/

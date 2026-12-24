@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NC Recon: the film</title>
+<meta name="description" content="NC Recon in 30 seconds: from orbit to one roof in Swannanoa. A live map of North Carolina, every building read after the storm, and reports that work without signal. Free and open source.">
+<link rel="canonical" href="https://ncrecon.com/film/">
+<meta property="og:type" content="video.other">
+<meta property="og:url" content="https://ncrecon.com/film/">
+<meta property="og:title" content="NC Recon in 30 seconds">
+<meta property="og:description" content="From orbit to one roof. Damage assessment for North Carolina counties, free and open source.">
+<meta property="og:image" content="https://ncrecon.com/film/poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<style>
+/* Hallmark · page: film · theme: NC Recon home tokens */
+@font-face { font-family: "Source Serif 4"; src: url("/assets/web/fonts/source-serif-4-latin-opsz-normal.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+@font-face { font-family: "Archivo"; src: url("/assets/web/fonts/archivo-latin-standard-normal.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+:root {
+  --night: #04070A; --ivory: #FBF3E2; --muted: #8A867C; --line-dark: #2C2A25; --signal: #FF5A1F;
+  --display: "Source Serif 4", Georgia, serif;
+  --sans: "Archivo", "Helvetica Neue", Arial, sans-serif;
+}
+* { box-sizing: border-box }
+html, body { overflow-x: clip }
+body { margin: 0; background: var(--night); color: var(--ivory); font: 400 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 28px 24px 64px }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ivory); text-decoration: none; font: 600 17px/1 var(--sans); white-space: nowrap }
+.brand img { width: 28px; height: 28px; border-radius: 6px }
+h1 { font: 340 clamp(38px, 6.4vw, 80px)/1.03 var(--display); letter-spacing: -.028em; margin: 40px 0 10px; overflow-wrap: anywhere }
+.lede { color: #C9C5BB; max-width: 62ch; margin: 0 0 26px }
+figure { margin: 34px 0 0 }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+video { display: block; width: 100%; height: auto; background: #000; border: 1px solid var(--line-dark); border-radius: 12px }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 26px 0 0 }
+.btn { display: inline-flex; align-items: center; height: 50px; padding: 0 24px; white-space: nowrap; font: 560 16px/1 var(--sans); border-radius: 12px; color: #14130F; background: var(--ivory); text-decoration: none; border: 1px solid var(--ivory) }
+.btn:hover { background: #fff }
+.btn-line { background: transparent; color: var(--ivory); border-color: #5A564D }
+.btn-line:hover { background: rgba(251,243,226,.16) }
+a:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px }
+.fine { margin-top: 34px; color: var(--muted); font-size: 14px; max-width: 75ch }
+.fine a { color: #C9C5BB }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/"><img src="/logo.svg" alt="">NC Recon</a>
+    <a class="btn btn-line" href="/app/">Open the app</a>
+  </header>
+  <h1 class="sr">NC Recon in 30 seconds</h1>
+  <figure>
+    <video controls autoplay playsinline preload="auto" poster="/film/poster.jpg" width="1920" height="1080">
+      <source src="/film/ncrecon_film.mp4" type="video/mp4">
+    </video>
+  </figure>
+  <div class="actions">
+    <a class="btn" href="/app/">Open the app</a>
+    <a class="btn btn-line" href="/video/">Watch the full demo</a>
+  </div>
+  <p class="fine">Decision support, not an official damage assessment. App screens show the live map on December 24, 2026, and Swannanoa after Hurricane Helene. Before and after: NC OneMap. Opening pictures: <a href="/assets/web/home/CREDITS.txt">NASA, NOAA, USGS, Kevin M. Gill and others</a>. Photo in the phone report: DVIDS, public domain; no endorsement by the Department of Defense is implied. Map data © OpenStreetMap contributors, © CARTO. Music: "Readers! Do You Read?" by Chris Zabriskie, from the album Reappear, licensed under <a href="https://creativecommons.org/licenses/by/4.0/">Creative Commons Attribution 4.0</a>, shortened. Sound effects: CC0.</p>
+</div>
+</body>
+</html>

@@ -11,7 +11,7 @@ NC Recon calls the damage to every building from public imagery, lidar and field
 <p align="center">
   <a href="https://ncrecon.com"><b>ncrecon.com</b></a> ·
   <a href="https://ncrecon.com/app/"><b>Open the app</b></a> ·
-  <a href="https://www.youtube.com/watch?v=NxaThnvTAm4">Video</a>
+  <a href="https://ncrecon.com/film/">Film</a>
 </p>
 
 <p align="center">
