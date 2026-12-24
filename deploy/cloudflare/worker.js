@@ -17,15 +17,26 @@ const isApi = (path) => API_PATHS.some((p) => path === p || path.startsWith(p + 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.hostname === "www." + CANONICAL) {
+    // one address per page, or search engines file the others as duplicates:
+    // http and www go to https://ncrecon.com in a single permanent step
+    const ours = url.hostname === CANONICAL || url.hostname === "www." + CANONICAL;
+    if (ours && (url.protocol === "http:" || url.hostname !== CANONICAL)) {
+      url.protocol = "https:";
       url.hostname = CANONICAL;
-      return Response.redirect(url.toString(), 301);
+      const reading = request.method === "GET" || request.method === "HEAD";
+      return Response.redirect(url.toString(), reading ? 301 : 308);
     }
     if (isApi(url.pathname)) return proxy(request, url, env);
     if (url.pathname === "/about" || url.pathname.startsWith("/about/")) {
       return Response.redirect(new URL("/", url).toString(), 301);
     }
     const res = await env.ASSETS.fetch(request);
+    // /app to /app/, /index.html to /: the asset server calls these temporary
+    if (res.status === 307 && res.headers.get("location")) {
+      const to = new URL(res.headers.get("location"), url);
+      to.search = url.search;
+      return Response.redirect(to.toString(), 301);
+    }
     if (!/^\/(app\/assets|assets\/home)\//.test(url.pathname)) return res;
     // built files carry a hash in their name, so a browser may keep them for
     // good; a miss (seconds after publishing) must never be remembered. A rule

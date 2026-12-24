@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -82,6 +83,22 @@ def add_home(dist: str) -> None:
     og = os.path.join(WEB, "public", "og-image.png")
     if os.path.exists(og):
         shutil.copy(og, dist)
+
+
+def mark_app(dist: str) -> None:
+    """Tell search engines the app's one address, and give link previews full URLs."""
+    site = "https://" + os.environ.get("NCR_SITE_DOMAINS", "ncrecon.com").split(",")[0]
+    page = os.path.join(dist, "app", "index.html")
+    with open(page, encoding="utf-8") as fh:
+        html = fh.read()
+    if 'rel="canonical"' not in html:
+        html = html.replace("</head>", f'    <link rel="canonical" href="{site}/app/" />\n'
+                                       f'    <meta property="og:url" content="{site}/app/" />\n  </head>', 1)
+    html = re.sub(r'(<meta property="og:image" content=")[^"]*', rf"\g<1>{site}/og-image.png", html, count=1)
+    if html.count('rel="canonical"') != 1:
+        sys.exit("the app page did not get its canonical address")
+    with open(page, "w", encoding="utf-8") as fh:
+        fh.write(html)
 
 
 def write_headers(dist: str) -> None:
@@ -154,6 +171,7 @@ def main() -> None:
     if not a.skip_build or not os.path.isdir(dist):
         build_app(dist, everything)
         add_home(dist)
+        mark_app(dist)
         write_headers(dist)
     write_wrangler(out, a.api)
     leaks = [os.path.join(r, f) for r, _, fs in os.walk(dist) for f in fs if f.endswith(".geojson")
