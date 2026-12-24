@@ -53,7 +53,7 @@ def _svg_map(fc: dict, w: int = 640, h: int = 420) -> str:
     return "".join(out)
 
 
-def brief(area: str) -> str:
+def brief(area: str, out_dir: str | None = None) -> str:
     with open(os.path.join(OPS_OUT, f"{area}.geojson"), encoding="utf-8") as fh:
         fc = json.load(fh)
     imp_p = os.path.join(OPS_OUT, f"{area}.impact.json")
@@ -151,13 +151,13 @@ ul{{font:12px system-ui,sans-serif;padding-left:18px}}
 <h2>Limits of this assessment</h2><ul>{"".join(f"<li>{g}</li>" for g in gaps)}</ul>
 <h2>Sources</h2><ul>{"".join(f"<li>{s}</li>" for s in srcs)}</ul>
 </body></html>"""
-    d = os.path.join(OPS_OUT, "exports", area)
+    d = out_dir or os.path.join(OPS_OUT, "exports", area)
     os.makedirs(d, exist_ok=True)
     path = os.path.join(d, f"{area}_brief.html")
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(doc)
     txt = [f"SITUATION BRIEF {name.upper()} {now}", DISCLAIMER,
-           html.unescape(bluf.replace("<b>", "").replace("</b>", "")),
+           html.unescape(bluf.replace("<b>", "").replace("</b>", "")), *([note] if note else []),
            "LEVELS (expected, 80% range): " + "; ".join(f"{FEMA_LABEL[c]} {round(ec[c])} ({' to '.join(map(str, rng.get(c, [])))})" for c in FEMA),
            f"NEEDS REVIEW: {P['n_needs_review']}  NOT ASSESSED: {'unknown' if P['not_assessed'].get('inventory') == 'unavailable' else P['not_assessed']['total']}",
            f"REFERENCE {P['run_id']}"]
