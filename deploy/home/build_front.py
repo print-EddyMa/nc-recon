@@ -136,8 +136,8 @@ def write_wrangler(out: str, api: str) -> None:
     # the asset server does not tell the Worker a file's size, and a film cannot
     # be sent in pieces without it
     dist = os.path.join(out, "dist")
-    films = {f"/{d}/{f}": os.path.getsize(os.path.join(dist, d, f)) for d in ("film", "video")
-             if os.path.isdir(os.path.join(dist, d)) for f in sorted(os.listdir(os.path.join(dist, d))) if f.endswith(".mp4")}
+    films = {"/" + os.path.relpath(os.path.join(r, f), dist): os.path.getsize(os.path.join(r, f))
+             for r, _, fs in sorted(os.walk(dist)) for f in sorted(fs) if f.endswith(".mp4")}
     cfg = {
         "name": os.environ.get("NCR_WORKER_NAME", "ncrecon"),
         "main": os.path.join(ROOT, "deploy", "cloudflare", "worker.js"),

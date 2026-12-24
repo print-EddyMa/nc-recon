@@ -88,7 +88,11 @@ function part(request, res, known) {
     },
     cancel: (why) => reader.cancel(why),
   });
-  return new Response(body, { status: 206, headers });
+  if (typeof FixedLengthStream === "undefined") return new Response(body, { status: 206, headers });
+  // Cloudflare drops a content-length it cannot be sure of; this stream is sure of it
+  const sized = new FixedLengthStream(to - from + 1);
+  body.pipeTo(sized.writable).catch(() => {});   // the visitor may leave halfway
+  return new Response(sized.readable, { status: 206, headers });
 }
 
 const METHODS = new Set(["GET", "HEAD", "POST", "DELETE", "OPTIONS"]);
