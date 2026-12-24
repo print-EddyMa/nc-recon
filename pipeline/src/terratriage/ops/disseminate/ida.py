@@ -83,12 +83,18 @@ TAIL = {
 
 def validation_note(hazards: list[str], audience: str = "state") -> str:
     """What has, and has not, been measured for this hazard. Figures from
-    docs/model/MODEL_CARD.md (pre-registered Eaton hold-out, 2,246 buildings)."""
+    docs/model/MODEL_CARD.md (Eaton, 2,246 buildings) and docs/model/FLOOD_MODEL.md
+    (Barnardsville, 974 buildings); both rules were fixed before the run."""
     if "wildfire" in hazards:
         return ("Wildfire: NC Recon's wildfire image model was scored once on a held-out fire (Eaton, 2025) against "
                 "CAL FIRE inspections: for Major or Destroyed, precision 0.957 and recall 0.942 on 2,246 buildings. "
                 "The middle levels (Affected, Minor) are weaker, and the full pipeline has not yet been scored on a "
                 "new fire. " + TAIL[audience][0])
+    if set(hazards) & {"riverine_flood", "flash_flood", "landslide"}:
+        return ("Flooding and landslides: checked once against county records (Barnardsville, NC, after Helene, 974 "
+                "buildings), 44 of the 390 buildings NC Recon called Minor or worse were on the county's damage list, "
+                "which is no better than chance, and 44 of the 108 damaged buildings were called. Water inside a "
+                "building does not show from above. Use these calls to choose where to look first, never as a count.")
     from ..hazards import label
 
     names = ", ".join(label(h) for h in hazards) or "this hazard"

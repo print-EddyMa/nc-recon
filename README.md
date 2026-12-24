@@ -80,15 +80,21 @@ Pilots and questions: **ma.eddy.work@gmail.com**.
 * **Swannanoa, Hurricane Helene:** 893 buildings in 88 seconds on one laptop.
   Flood is harder: water inside a house does not show from above, so NC Recon
   found 15 of the 64 homes county search teams recorded as Major or
-  Destroyed. Flood accuracy is still being validated, and every severe call
-  goes to people before it counts.
+  Destroyed, and every severe call goes to people before it counts.
+* **Barnardsville, Hurricane Helene (flood and landslide, one test):** of 390
+  buildings NC Recon called damaged, 44 were on the county's damage list, about
+  the same as chance, and it found 44 of the 108 that were. A flood model we
+  trained was right more often (13 of 30) but missed more, so by the rule set
+  before the test it makes no calls. It only points people to buildings worth a
+  second look. Details: [`docs/model/FLOOD_MODEL.md`](docs/model/FLOOD_MODEL.md).
 
 ## Models
 
 | Model | What it does | Where it is used | How well it is known |
 |---|---|---|---|
 | **ncrecon-dmg-v0** (NC Recon's own) | Before and after chips of each building, a frozen ResNet-18 and a logistic regression, five FEMA damage levels. Trained only on public-domain imagery (USDA NAIP, NOAA NGS) and CAL FIRE labels. | Wildfire, replacing the general model | Eaton fire, one pre-registered held-out test: precision 95.7%, recall 94.2%, 2,246 buildings. [Model card](docs/model/MODEL_CARD.md) |
-| **General image model** (xView2 baseline, CMU SEI, BSD-3) | A Keras classifier exported to ONNX, read on onnxruntime. Released as a checked download (SHA-256 `711fbdd4…`). | Flood and wind (channel E1) | Trained on xBD (non-commercial terms). Flood accuracy is still being validated. [Weights](pipeline/weights/README.md) |
+| **General image model** (xView2 baseline, CMU SEI, BSD-3) | A Keras classifier exported to ONNX, read on onnxruntime. Released as a checked download (SHA-256 `711fbdd4…`). | Flood and wind (channel E1) | Trained on xBD (non-commercial terms). Close to chance on flood and landslide damage in our one test. [Weights](pipeline/weights/README.md) |
+| **ncrecon-flood-v1** (NC Recon's own) | The same method trained on Buncombe County's Helene damage points. | North Carolina floods and landslides: sends buildings to review and orders the list, never makes a call | Did not meet its pre-set rule. Weights are not published. [Result](docs/model/FLOOD_MODEL.md) |
 | **Change signal** (E2) | Pixel change inside each footprint against the whole town, on a co-registered pair. Switched off when the pair is misaligned by more than 1 pixel. | Every hazard | An independent second route the self-checks compare against. |
 | **Context channels** | Blue tarps (E4), published river crests for flood depth (E5), lidar ground change (E6), hazard footprints (fire perimeters, ShakeMap, landslides). | Per hazard | Each reports when it is unavailable and why. |
 | **Fusion** | Combines the channels into a probability per level with an 80% interval, and routes uncertain and severe calls to people. | Every assessment | Probabilities are not yet calibrated on ground truth; ranges are wider than shown. |

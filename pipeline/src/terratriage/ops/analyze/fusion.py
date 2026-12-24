@@ -127,7 +127,7 @@ def decide(
     conf = float(probs[top])
     review: list[str] = []
     m2 = next((c for c in channels if c.id == "M2" and c.available), None)
-    if m2 is not None:
+    if m2 is not None and m2.weight > 0:
         # the flood model knows none / damaged / destroyed: choose between those
         # three first, then the level inside "damaged"
         groups = [probs[0], probs[1:4].sum(), probs[4]]
@@ -141,6 +141,11 @@ def decide(
             review.append(f"POSSIBLE_DAMAGE_{1 - groups[0]:.2f}")
     elif abs(top - second) > 1 and probs[second] >= ab["nonadjacent_top2_min"]:
         review.append(f"NONADJACENT_{FEMA[top].upper()}_VS_{FEMA[second].upper()}")
+    if m2 is not None and m2.weight == 0 and top < FEMA.index("minor"):
+        # a second look only: the call stands, a person checks it
+        signal = 1 - m2.detail["outcomes"]["no_damage"]
+        if signal >= ab["m2_review_damage_at"]:
+            review.append(f"POSSIBLE_DAMAGE_{signal:.2f}")
     if conf < ab["tau"]:
         review.insert(0, f"LOW_CONFIDENCE_{conf:.2f}")
     pset = None

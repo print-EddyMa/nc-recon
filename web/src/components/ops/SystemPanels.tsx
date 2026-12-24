@@ -1,6 +1,5 @@
-/* System status that every screen shares: are the data sources up, who is
- * signed in, and how far the model has been validated. These used to sit
- * at the bottom of the area list; they belong in the frame, one click away. */
+/* System status that every screen shares: are the data sources up, and who is
+ * signed in. It sits in the frame, one click away. */
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { API_URL } from "../../lib/catalog";
@@ -10,7 +9,6 @@ import {
   ago,
   fmtAge,
   labelerName,
-  loadReport,
   responderToken,
   setLabelerName,
   setResponderToken,
@@ -165,51 +163,6 @@ export function AccessButton() {
         </form>
       )}
     </Popover>
-  );
-}
-
-/** Accuracy status: the honest state of validation, for the overview. */
-export function AccuracyNote() {
-  const [rep, setRep] = useState<Record<string, unknown> | null>(null);
-  useEffect(() => {
-    if (!API_URL) return;
-    loadReport()
-      .then(setRep)
-      .catch(() => setRep({ status: "UNAVAILABLE" }));
-  }, []);
-  if (!rep) return null;
-  const roles = (rep.roles ?? {}) as Record<
-    string,
-    { all: { n: number; macro_f1: number | null; destroyed_recall: number | null } }
-  >;
-  if (rep.status !== "OK")
-    return (
-      <div className="flex gap-2.5 rounded border border-st-warn/40 bg-st-warn/10 p-3 text-[13px] leading-relaxed">
-        <Icon name="alert" className="mt-0.5 text-st-warn" />
-        <div>
-          <b className="text-ink">Accuracy not yet validated.</b>{" "}
-          <span className="text-ink-dim">
-            No held-out labels exist yet, so no accuracy figure is shown. Treat every call as a lead
-            to verify.
-          </span>
-        </div>
-      </div>
-    );
-  return (
-    <div className="rounded border border-line p-3 text-[13px]">
-      <div className="font-semibold text-ink">Measured accuracy</div>
-      {Object.entries(roles).map(([role, r]) => (
-        <div key={role} className="mt-1">
-          <span className="text-ink-dim">
-            {role} areas · {r.all.n} labelled{role === "TUNE" && " (fitted here: optimistic)"}
-          </span>
-          <div className="tnum font-mono text-ink">
-            macro-F1 {r.all.macro_f1?.toFixed(2) ?? "n/a"} · Destroyed recall{" "}
-            {r.all.destroyed_recall?.toFixed(2) ?? "n/a"}
-          </div>
-        </div>
-      ))}
-    </div>
   );
 }
 

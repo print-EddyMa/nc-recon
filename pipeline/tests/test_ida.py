@@ -87,7 +87,7 @@ def test_packet_counts_access_and_files(area):
     lv = out["levels"]
     assert (lv["destroyed"], lv["major"], lv["affected"], lv["unaffected"]) == (1, 1, 1, 1)
     assert out["inaccessible"] == 1
-    assert "not been validated" in out["validation"]
+    assert "no better than chance" in out["validation"]
     with zipfile.ZipFile(out["files"]["xlsx"]) as z:
         wb = ET.fromstring(z.read("xl/workbook.xml"))
         names = [s.get("name") for s in wb.find("s:sheets", NS)]

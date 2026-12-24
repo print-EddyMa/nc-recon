@@ -1516,6 +1516,12 @@ function AreaOverview({
         <Figure big label="Major or Destroyed" value={`~${n0(sev)}`} />
         <Figure big label="Structures read" value={n0(p.n_structures)} />
       </div>
+      {hazardsOf(p).some((h) => ["riverine_flood", "flash_flood", "landslide"].includes(h)) && (
+        <p className="mt-3 text-[13px] leading-snug text-ink-dim">
+          Flood damage is hard to see from above. In the one area checked against county records, 1 in 9 damage calls was right. Use this
+          to choose where to look, not as a count.
+        </p>
+      )}
 
       <table className="tnum mt-4 w-full text-[13px]">
         <caption className="sr-only">Expected structures by damage level</caption>
@@ -1781,6 +1787,7 @@ function ReviewList({
   onPick: (id: string) => void;
 }) {
   const [limit, setLimit] = useState(REVIEW_PAGE);
+  const signal = queue.some((p) => p.damage_signal != null);
   const off = useOffline();
   const note = off?.offline && off.labels ? (
     <p className="mb-3 rounded border border-st-warn/40 bg-st-warn/10 px-2.5 py-2 text-xs leading-relaxed text-ink">{off.labels}</p>
@@ -1799,13 +1806,13 @@ function ReviewList({
       {note}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-dim">
         <span>
-          <b className="tnum font-mono text-ink">{queue.length.toLocaleString()}</b> to check, most severe first{labeledCount > 0 ? ` · ${labeledCount} done` : ""}
+          <b className="tnum font-mono text-ink">{queue.length.toLocaleString()}</b> to check, {signal ? "likeliest damage first" : "most severe first"}{labeledCount > 0 ? ` · ${labeledCount} done` : ""}
         </span>
       </div>
       <div className="mt-3 flex items-center gap-2.5 px-1 pb-1 text-xs text-ink-faint" aria-hidden>
         <span className="w-[86px]">Our call</span>
         <span className="flex-1">Grid</span>
-        <span title="Chance the building is Major or Destroyed">Severe</span>
+        {signal ? <span title="How strongly the flood model reads damage here">Damage</span> : <span title="Chance the building is Major or Destroyed">Severe</span>}
         <span className="w-14 text-right" title="People estimated to live or work there">People</span>
       </div>
       <ul className="divide-y divide-line border-y border-line">
@@ -1823,7 +1830,7 @@ function ReviewList({
               </span>
               <span className="tnum flex-1 truncate font-mono text-[12px] text-ink-dim">{p.usng_10m}</span>
               <span className="tnum font-mono text-xs text-ink-dim">
-                {(pSevere(p) * 100).toFixed(0)}%<span className="sr-only"> chance of Major or Destroyed</span>
+                {((signal ? (p.damage_signal ?? 0) : pSevere(p)) * 100).toFixed(0)}%<span className="sr-only">{signal ? " damage signal" : " chance of Major or Destroyed"}</span>
               </span>
               <span className="tnum w-14 text-right font-mono text-xs text-ink-faint">{occupantsOf(p)}<span className="sr-only"> people</span></span>
             </button>

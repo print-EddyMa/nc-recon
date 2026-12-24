@@ -70,6 +70,8 @@ export interface OpsProps {
   occupancy: string | null;
   primary_occupancy?: string | null;
   flags: Record<string, boolean>;
+  /** 0 to 1: how likely the flood model puts any damage; orders the review list */
+  damage_signal?: number | null;
   occupants?: {
     nsi_estimate?: number;
     usa_structures_median?: number | null;
@@ -212,7 +214,6 @@ export interface HealthBoard {
 }
 export const loadHealth = (recheck = false) =>
   getJSON<HealthBoard>(`/ops/health${recheck ? "?recheck=1" : ""}`);
-export const loadReport = () => getJSON<Record<string, unknown>>("/ops/report");
 export const loadLabels = (area: string) =>
   getJSON<{ ncr_id: string; label: string; labeler: string }[]>(
     `/ops/labels/${encodeURIComponent(area)}`,
@@ -530,9 +531,10 @@ export const pSevere = (p: OpsProps) =>
 export const occupantsOf = (p: OpsProps): number =>
   p.occupants?.nsi_estimate ?? p.occupants?.usa_structures_median ?? 0;
 
-/** Review order: P(>= Major) x expected occupants (occupied homes first). */
+/** Review order: the flood model's signal where it ran, otherwise
+ * P(>= Major) x expected occupants (occupied homes first). */
 export const reviewPriority = (p: OpsProps) =>
-  pSevere(p) * Math.max(0.5, occupantsOf(p));
+  p.damage_signal ?? pSevere(p) * Math.max(0.5, occupantsOf(p));
 
 export function fmtAge(s: number | null): string {
   if (s == null) return "";

@@ -91,13 +91,15 @@ channels:
     weight: 1.0
   M2:
     name: NC Recon flood and landslide model (ops/model/flood.py)
+    # review    never changes a call: buildings called undamaged that it reads as
+    #           possibly damaged go to a person, and it orders the review list
     # replace   E1 is recorded as REPLACED_BY_M2 and E2 keeps its measurement
-    #           but no vote, wherever M2 produced a call
+    #           but no vote, wherever M2 produced a call. It failed the rule for
+    #           this on 2026-12-23 (docs/model/FLOOD_MODEL.md)
     # off       never run
     # Only where its training labels come from: North Carolina, state
-    # orthoimagery or NOAA ERI after-photos. The rule that turned it on is in
-    # docs/model/FLOOD_MODEL.md. Missing weights leave E1 in place.
-    mode: replace
+    # orthoimagery or NOAA ERI after-photos.
+    mode: review
     states: [NC]
     photos: {pre: [nc_2020_2023], post: [nc_helene_2025, eri]}
   H:
@@ -138,7 +140,7 @@ fusion:
   abstain:
     tau: 0.50                   # top-class probability below this -> needs_review
     nonadjacent_top2_min: 0.20  # 2nd class >= this and not adjacent to 1st -> review
-    m2_review_damage_at: 0.25   # flood model says no damage, but damage is at least this likely -> review
+    m2_review_damage_at: 0.25   # called undamaged, but the flood model puts damage at least this likely -> review
     conformal_max_set: 2        # set size >= 3 -> review (only once conformal is fit)
     # Until probabilities are calibrated on labels, every Major / Destroyed
     # call goes to a human: a smoke test of 12 Swannanoa CNN "destroyed" calls

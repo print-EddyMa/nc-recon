@@ -25,6 +25,7 @@ from .analyze import calibration, channels, flood, hazard_prior
 from .analyze.classes import FEMA, FEMA_DB_LEVEL, crosswalks
 from .analyze.evidence import aoi_radiometry, measure
 from .analyze.fusion import decide, rules
+from .analyze.parts import in_parts
 from .cachekey import code_version
 from .collect.nsi import NSI
 from .counties import county_of
@@ -69,6 +70,16 @@ def _cnn_logits(pre_path: str, post_path: str, polys, crs) -> tuple[np.ndarray |
             print(f"[ops] CNN failed: {ex}")
             return None, "MODEL_ERROR"
     return None, "MODEL_MISSING"
+
+
+def _refine_part(polys, path, base):
+    from .process import align
+
+    return align.refine(path, polys, base)
+
+
+def _measure_part(polys, pre_path, post_path, ctx_rules, gains, offs):
+    return measure(pre_path, post_path, polys, ctx_rules, gains, offs)
 
 
 def part_ids(source_id: str, geom) -> list[tuple[str, Any]]:
@@ -324,7 +335,7 @@ def run_area(area: str, *, limit: int | None = None, night: bool = True,
         for role, info in (("pre", pre_info), ("post", post_info)):
             base = align.consensus(info.path, sub)
             align_info[f"{src}:{role}"] = base.to_dict()
-            for i, (dx, dy, gain, weak) in zip(ix, align.refine(info.path, sub, base)):
+            for i, (dx, dy, gain, weak) in zip(ix, in_parts(_refine_part, sub, info.path, base)):
                 moved = translate(polys[i], dx, dy)
                 if role == "pre":
                     polys_pre[i] = moved
@@ -346,7 +357,9 @@ def run_area(area: str, *, limit: int | None = None, night: bool = True,
     # ---- analyze: channels ------------------------------------------------ #
     t = time.time()
     ctx_rules = rules()
-    evs = measure(pre_info.path, post_info.path, polys_pre, ctx_rules, gains, offs)
+    evs = in_parts(_measure_part, polys_pre, pre_info.path, post_info.path, ctx_rules, gains, offs)
+    for i, ev_b in enumerate(evs):
+        ev_b.idx = i
     for ev_b, al in zip(evs, per_bldg):
         ev_b.m["alignment"] = al
         if any(v.get("weak") for v in al.values()):
@@ -354,7 +367,10 @@ def run_area(area: str, *, limit: int | None = None, night: bool = True,
     gate_misregistered(evs, cr, ctx_rules, warnings)
     timings["evidence"] = time.time() - t
     t = time.time()
-    logits, cnn_err = _cnn_logits(pre_info.path, post_info.path, polys_post, crs)
+    # the general classifier is only read where our own model has no call
+    replaced = m2 is not None and str(rules()["channels"]["M2"]["mode"]) == "replace"
+    logits, cnn_err = (None, None) if replaced and all(p is not None for p in m2) \
+        else _cnn_logits(pre_info.path, post_info.path, polys_post, crs)
     timings["cnn"] = time.time() - t
     cal = calibration.load(MODEL_ID)
     T = float(cal["temperature"]) if cal and "temperature" in cal else None
@@ -415,6 +431,8 @@ def run_area(area: str, *, limit: int | None = None, night: bool = True,
             "usng_1m": usng(cx, cy, 1),
             "usng_10m": usng(cx, cy, 10),
             **v.to_props(),
+            # how likely the flood model puts any damage: orders the review list
+            "damage_signal": None if m2 is None or m2[i] is None else round(1 - m2[i]["probs"][0], 3),
             "occupancy": st.occtype,
             "flags": st.flags,
             "nsi_match": {"method": st.match_method, "score": st.match_score},
@@ -684,7 +702,7 @@ def m2_for_area(applicable: set[str], state: str | None, pre_path: str, post_pat
     cfg = rules()["channels"].get("M2") or {}
     if "M2" not in applicable or state not in (cfg.get("states") or []):
         return None, "NOT_APPLICABLE_FOR_HAZARD"
-    if str(cfg.get("mode", "off")).lower() != "replace":
+    if str(cfg.get("mode", "off")).lower() not in ("review", "replace"):
         return None, "M2_OFF"
     if not _trained_photos(pre_path, cfg):
         return None, "M2_OTHER_IMAGERY"
@@ -703,15 +721,18 @@ def m2_for_area(applicable: set[str], state: str | None, pre_path: str, post_pat
 
 
 def add_m2(chs: list, pred: dict | None, reason: str) -> None:
-    """Append this building's M2 channel. Where it produced a call it stands in
-    for the photo classifier (E1), and pixel change (E2) is kept but has no vote."""
+    """Append this building's M2 channel. In review mode it has no vote. In
+    replace mode it stands in for the photo classifier (E1), and pixel change
+    (E2) is kept but has no vote."""
     if reason:
         chs.append(channels.Channel("M2", False, unavailable_reason=reason))
         return
     from .model.flood import channel
 
     m = channel(pred)
-    if m.available:
+    if str((rules()["channels"].get("M2") or {}).get("mode")) != "replace":
+        m.weight = 0.0
+    elif m.available:
         for k, c in enumerate(chs):
             if c.id == "E1":
                 chs[k] = channels.Channel("E1", False, unavailable_reason="REPLACED_BY_M2")
