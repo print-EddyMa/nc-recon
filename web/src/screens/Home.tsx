@@ -1,7 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+/* The opening screen: a live map of North Carolina with one panel beside it.
+ * The search and the address decide what the panel shows: what is happening
+ * now, a past disaster (#/disaster/4827), a county (#/in/37021) or a place
+ * (#/at/35.6,-82.3/Name). */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MapboxOverlay } from "@deck.gl/mapbox";
-import { ScatterplotLayer, GeoJsonLayer, IconLayer } from "@deck.gl/layers";
-import type { PickingInfo } from "@deck.gl/core";
+import { ScatterplotLayer, GeoJsonLayer, IconLayer, TextLayer } from "@deck.gl/layers";
+import type { Layer, PickingInfo } from "@deck.gl/core";
 import { useMapLibre, type IControl } from "../lib/useMapLibre";
 import { API_URL } from "../lib/catalog";
 import { prefersReducedMotion } from "../lib/motion";
@@ -24,10 +28,17 @@ import type { Map as MLMap, RasterTileSource } from "maplibre-gl";
 import LayerToggles, { type LayerRow } from "../components/map/LayerToggles";
 import { MapLoading } from "../components/map/MapLoading";
 import RadarControl from "../components/map/RadarControl";
-import RankedList, { type RankedItem } from "../components/map/RankedList";
 import FeatureCallout from "../components/map/FeatureCallout";
 import KeyForm from "../components/ui/KeyForm";
-import StatTile from "../components/ui/StatTile";
+import { DisasterPanel, NowPanel, PlacePanel, type Live, type PanelActions, type PlaceView } from "../components/home/Panels";
+import { areaTitle, centerOf } from "../lib/areas";
+import { loadAreasShared, loadCounties, loadDisaster, loadDisasters, loadNews, loadStormReports, type CountyShapes, type Disaster, type DisasterDetail, type Spot, type StormReports } from "../lib/find";
+import { bboxOf, centroidOf, contains } from "../lib/geo";
+import { useJobs } from "../lib/jobs";
+import { HAZARD_DOT, startAssess, type Suggestions } from "../lib/suggest";
+import { useTheme } from "../lib/theme";
+import type { OpsAreaSummary } from "../lib/ops";
+import { Button, Icon } from "../components/ui/kit";
 import {
   ncClimate,
   ncFloodForecasts,
@@ -52,6 +63,7 @@ import {
   type NCResult,
   type NCPointFC,
   type NCGeomFC,
+  floodRank,
 } from "../lib/nc";
 
 type LayerId =
@@ -109,26 +121,53 @@ const LAYER_ORDER: LayerId[] = [
   "camera",
 ];
 
+// what a calm day needs: warnings, water that is high, an active storm, open
+// shelters. The rest is one tap away under Layers.
 const DEFAULT_ON: Record<LayerId, boolean> = {
-  climate: true,
+  alert: true,
   gauge: true,
   fiman: true,
-  power: true,
-  shelter: true,
-  flow: false,
-  alert: true,
   storm: true,
-  // keyless now (server reads the FIRMS files): off by default, a calm day
-  // still shows dozens of small agricultural burns
+  shelter: true,
+  power: false,
+  climate: false,
+  flow: false,
   fire: false,
   ero: false,
   tfr: false,
   aircraft: false,
-  // off by default: statewide DOT closures are mostly routine and, at 100+
-  // marks, they read as an emergency on an otherwise-calm map
   closure: false,
   camera: false,
 };
+type Res = NCResult<NCPointFC | NCGeomFC>;
+const FETCH: Partial<Record<LayerId, () => Promise<Res>>> = {
+  gauge: ncFloodForecasts,
+  fiman: ncFiman,
+  flow: ncStreamflow,
+  alert: ncAlerts,
+  ero: ncEro,
+  power: ncPower,
+  shelter: ncShelters,
+  climate: ncClimate,
+  fire: ncFires,
+  storm: ncStormTracks,
+  tfr: ncTfr,
+  closure: ncClosures,
+  camera: ncCameras,
+};
+/** what the panel reads, whether or not the layer is drawn */
+const NOW_NEEDS: LayerId[] = ["alert", "gauge", "fiman", "power", "shelter", "storm"];
+const PLACE_NEEDS: LayerId[] = ["alert", "gauge", "fiman", "closure", "camera"];
+/** gauges at normal levels are drawn only from this zoom in */
+const DETAIL_ZOOM = 8.6;
+const LAYERS_KEY = "ncr:map-layers";
+
+export type HomeView =
+  | { kind: "now" }
+  | { kind: "disaster"; id: number }
+  | { kind: "county"; fips: string }
+  | { kind: "at"; lon: number; lat: number; name: string };
+type Box = [number, number, number, number];
 
 // cameras + closures sit off the flood-severity ramp, so the
 // legend names them individually
@@ -216,7 +255,18 @@ const agoLabel = (ms: number) => {
   return `${h} h ${m % 60} min ago`;
 };
 
-export default function NCDashboard() {
+export default function Home({
+  view,
+  spot,
+  onSpotUsed,
+  offline,
+}: {
+  view: HomeView;
+  /** something the search found that is on the map but has no page */
+  spot: Spot | null;
+  onSpotUsed: () => void;
+  offline: boolean;
+}) {
   // start already framed on NC (shifted east to clear the left panel); the
   // fitBounds effect refines it once the container is measured
   const { containerRef, mapRef, ready, styleEpoch, drawn, failed } = useMapLibre({
@@ -227,42 +277,88 @@ export default function NCDashboard() {
   const reduced = prefersReducedMotion();
   const { settings, set } = useSettings();
 
-  const [climate, setClimate] = useState<NCResult<NCPointFC> | null>(null);
-  const [gauge, setGauge] = useState<NCResult<NCPointFC> | null>(null);
-  const [alert, setAlert] = useState<NCResult<NCGeomFC> | null>(null);
-  const [storm, setStorm] = useState<NCResult<NCGeomFC> | null>(null);
-  const [camera, setCamera] = useState<NCResult<NCPointFC> | null>(null);
-  const [closure, setClosure] = useState<NCResult<NCPointFC> | null>(null);
-  const [flow, setFlow] = useState<NCResult<NCPointFC> | null>(null);
-  const [fiman, setFiman] = useState<NCResult<NCPointFC> | null>(null);
-  const [power, setPower] = useState<NCResult<NCGeomFC> | null>(null);
-  const [shelter, setShelter] = useState<NCResult<NCPointFC> | null>(null);
-  const [fire, setFire] = useState<NCResult<NCPointFC> | null>(null);
-  const [ero, setEro] = useState<NCResult<NCGeomFC> | null>(null);
-  const [tfr, setTfr] = useState<NCResult<NCGeomFC> | null>(null);
+  const [res, setRes] = useState<Partial<Record<LayerId, Res>>>({});
   const [planes, setPlanes] = useState<AircraftFC | null>(null);
   const [planesAt, setPlanesAt] = useState<{ lon: number; lat: number; nm: number } | null>(null);
-  const [selected, setSelected] = useState<{
-    title: string;
-    detail?: string;
-    source: string;
-    coord: [number, number];
-    url?: string;
-    linkLabel?: string;
-    /** a DriveNC camera feature id: the callout shows its live still */
-    camera?: string;
-  } | null>(null);
+  const [selected, setSelected] = useState<Spot | null>(null);
   const [camBust, setCamBust] = useState(0);
-  const [riskOpen, setRiskOpen] = useState(false); // mobile bottom sheet
-  // the layer switchboard is tall; on a phone it covers the map, so start it
-  // collapsed there and let the user expand it
-  const [layersOpen, setLayersOpen] = useState(
-    () => typeof window === "undefined" || window.innerWidth >= 768,
-  );
+  const [layersOpen, setLayersOpen] = useState(false);
+  const { effective } = useTheme();
+  const dark = effective === "dark";
+
+  // --- what the panel is about -------------------------------------------- //
+  const [areas, setAreas] = useState<OpsAreaSummary[] | null>(null);
+  const [areasErr, setAreasErr] = useState<string | null>(null);
+  const [sug, setSug] = useState<Suggestions | null>(null);
+  const [disasters, setDisasters] = useState<Disaster[] | null>(null);
+  const [shapes, setShapes] = useState<CountyShapes | null>(null);
+  const [dis, setDis] = useState<{ id: number; d?: DisasterDetail; err?: string; reports?: StormReports | "none" } | null>(null);
+  const { done } = useJobs();
+  useEffect(() => {
+    let live = true;
+    loadAreasShared(!!done)
+      .then((a) => live && (setAreas(a), setAreasErr(null)))
+      .catch((e: Error) => live && setAreasErr(e.message));
+    return () => {
+      live = false;
+    };
+  }, [done]);
+  useEffect(() => {
+    void loadCounties().then(setShapes, () => {});
+  }, []);
+  useEffect(() => {
+    if (offline) return;
+    let live = true;
+    let soon = 0;
+    const pull = () =>
+      loadNews().then(
+        (x) => {
+          if (!live) return;
+          setSug(x);
+          // the first fetch on a cold server is still running: ask again soon
+          if (!x.generated_utc) soon = window.setTimeout(() => void loadNews(true).then((y) => live && setSug(y), () => {}), 9000);
+        },
+        () => {},
+      );
+    void pull();
+    const t = window.setInterval(pull, 10 * 60_000);
+    return () => {
+      live = false;
+      window.clearTimeout(soon);
+      window.clearInterval(t);
+    };
+  }, [offline]);
+  const isPlace = view.kind === "county" || view.kind === "at";
+  useEffect(() => {
+    if (isPlace) void loadDisasters().then(setDisasters, () => {});
+  }, [isPlace]);
+  const disId = view.kind === "disaster" ? view.id : null;
+  useEffect(() => {
+    if (disId == null) return;
+    let live = true;
+    const put = (x: Partial<NonNullable<typeof dis>>) => live && setDis((c) => ({ ...(c?.id === disId ? c : { id: disId }), ...x }));
+    loadDisaster(disId).then(
+      (d) => put({ d }),
+      (e: Error) => put({ err: e.message === "404" ? "There is no federal disaster with that number." : "The disaster records are not answering." }),
+    );
+    if (!offline) loadStormReports(disId).then((r) => put({ reports: r }), () => put({ reports: "none" }));
+    return () => {
+      live = false;
+    };
+  }, [disId, offline]);
+  const disaster = dis?.id === disId ? dis : null;
+  const place = useMemo<PlaceView | null>(() => {
+    if (view.kind !== "county" && view.kind !== "at") return null;
+    const point: [number, number] | null = view.kind === "at" ? [view.lon, view.lat] : null;
+    const f = shapes?.features.find((x) => (point ? contains(x.geometry, point) : x.properties.fips === (view as { fips: string }).fips));
+    const county = f ? { fips: f.properties.fips, name: f.properties.name, geom: f.geometry } : null;
+    const name = view.kind === "at" ? view.name || `${view.lat.toFixed(4)}, ${view.lon.toFixed(4)}` : county ? `${county.name} County` : "";
+    return { county, point, name };
+  }, [view, shapes]);
 
   const [on, setOn] = useState<Record<LayerId, boolean>>(() => {
     try {
-      const s = JSON.parse(localStorage.getItem("terratriage:nc-layers") || "");
+      const s = JSON.parse(localStorage.getItem(LAYERS_KEY) || "");
       return { ...DEFAULT_ON, ...s };
     } catch {
       return DEFAULT_ON;
@@ -270,7 +366,7 @@ export default function NCDashboard() {
   });
   useEffect(() => {
     try {
-      localStorage.setItem("terratriage:nc-layers", JSON.stringify(on));
+      localStorage.setItem(LAYERS_KEY, JSON.stringify(on));
     } catch {
       /* private window */
     }
@@ -598,66 +694,124 @@ export default function NCDashboard() {
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
-  // frame the map on North Carolina once it's ready, leaving room for the side
-  // panels, so the state fills the view rather than the whole Southeast
+  // --- the camera ---------------------------------------------------------- //
+  const fitBox = useCallback(
+    (b: Box, animate: boolean, maxZoom = 11) => {
+      const map = mapRef.current;
+      if (!map) return;
+      const w = map.getContainer().clientWidth;
+      const pad = w < 640 ? 20 : 56;
+      map.fitBounds(b, { padding: { top: pad, bottom: pad, left: pad, right: pad }, maxZoom, duration: animate && !reduced ? 700 : 0 });
+    },
+    [mapRef, reduced],
+  );
+  const flyTo = useCallback(
+    (coord: [number, number], zoom = 9) => {
+      const map = mapRef.current;
+      // on a phone the callout covers the lower half: keep the spot above it
+      const up = map && map.getContainer().clientWidth < 640 ? -0.32 * map.getContainer().clientHeight : 0;
+      map?.flyTo({ center: coord, zoom, offset: [0, up], duration: reduced ? 0 : 1100, essential: true });
+    },
+    [mapRef, reduced],
+  );
+  const drawnRef = useRef(false);
   useEffect(() => {
-    if (!ready || !mapRef.current) return;
+    drawnRef.current = drawn;
+  }, [drawn]);
+  // the box this view is about; null until its data is here
+  const target = useMemo<{ key: string; box: Box; max: number } | null>(() => {
+    if (view.kind === "now") return { key: "now", box: NC_BBOX, max: 11 };
+    if (view.kind === "at") {
+      const r = 0.045;
+      return { key: `${view.lon},${view.lat}`, box: [view.lon - r, view.lat - r, view.lon + r, view.lat + r], max: 13 };
+    }
+    if (view.kind === "county") {
+      const b = place?.county && bboxOf([place.county.geom]);
+      return b ? { key: view.fips, box: b, max: 11 } : null;
+    }
+    if (!disaster?.d || !shapes) return null;
+    const want = new Set(disaster.d.fips);
+    const geoms: GeoJSON.Geometry[] = shapes.features.filter((f) => want.has(f.properties.fips)).map((f) => f.geometry);
+    if (!geoms.length && disaster.reports && disaster.reports !== "none") geoms.push(...disaster.reports.features.map((f) => f.geometry));
+    const b = bboxOf(geoms);
+    return b ? { key: `d${view.id}`, box: b, max: 10 } : null;
+  }, [view, place, disaster, shapes]);
+  const framed = useRef("");
+  // a search result that is a thing on the map, not a page. It goes before the
+  // framing below, which would otherwise pull the map back to the whole state.
+  const atSpot = useRef(false);
+  useEffect(() => {
     const map = mapRef.current;
-    const frame = () => {
-      map.resize();
-      const w = map.getContainer().clientWidth || 1200;
-      // on a phone the panels fold away, so NC can use the full width
-      const phone = w < 768;
-      const side = phone ? 8 : Math.min(340, w * 0.24);
-      map.fitBounds(
-        [NC_BBOX[0], NC_BBOX[1], NC_BBOX[2], NC_BBOX[3]] as [
-          number,
-          number,
-          number,
-          number,
-        ],
-        {
-          padding: phone ? { top: 72, bottom: 96, left: side, right: side } : { top: 48, bottom: 48, left: side, right: side },
-          duration: 0,
-        },
-      );
-    };
-    frame();
-    const t = window.setTimeout(frame, 400);
+    if (!ready || !map || !spot || view.kind !== "now") return;
+    framed.current = "now";
+    atSpot.current = true;
+    map.resize();
+    setSelected(spot);
+    if (spot.camera) setCamBust(Date.now());
+    flyTo(spot.coord, spot.zoom);
+    onSpotUsed();
+  }, [ready, mapRef, spot, view.kind, flyTo, onSpotUsed]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !target || framed.current === target.key) return;
+    const first = !framed.current;
+    framed.current = target.key;
+    if (first) map.resize();
+    fitBox(target.box, !first, target.max);
+  }, [ready, mapRef, target, fitBox]);
+  // the panel settles its width after the first paint: frame once more
+  useEffect(() => {
+    if (!ready) return;
+    const t = window.setTimeout(() => {
+      mapRef.current?.resize();
+      if (target && framed.current === target.key && target.key === "now" && !atSpot.current) fitBox(target.box, false, target.max);
+    }, 350);
     return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+  const viewKey = view.kind === "now" ? "now" : (target?.key ?? "");
+  useEffect(() => {
+    if (viewKey !== "now") setSelected(null);
+  }, [viewKey]);
+  const [close, setClose] = useState(false);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const f = () => setClose(map.getZoom() >= DETAIL_ZOOM);
+    f();
+    map.on("zoomend", f);
+    return () => {
+      try {
+        map.off("zoomend", f);
+      } catch {
+        /* torn down */
+      }
+    };
   }, [ready, mapRef]);
 
-  // committed-snapshot feeds (NHC / DriveNC are CORS-blocked live), fetch once
+  // --- live feeds: only what is drawn, listed in the panel, or offered in the
+  // open layer list, and again every 5 minutes ------------------------------ //
+  const wanted = offline
+    ? ""
+    : [
+        ...new Set<LayerId>([
+          ...LAYER_ORDER.filter((id) => on[id] || layersOpen),
+          ...(view.kind === "now" ? NOW_NEEDS : isPlace ? PLACE_NEEDS : []),
+        ]),
+      ].join(",");
   useEffect(() => {
-    ncStormTracks().then(setStorm);
-    ncCameras().then(setCamera);
-    ncClosures().then(setClosure);
-  }, []);
-  // genuinely-live feeds, fetch on mount, then refresh every 5 min
-  useEffect(() => {
+    let live = true;
     const pull = () => {
-      ncFloodForecasts().then(setGauge);
-      ncAlerts().then(setAlert);
-      ncStreamflow().then(setFlow);
-      ncFiman().then(setFiman);
-      ncPower().then(setPower);
-      ncShelters().then(setShelter);
-      ncEro().then(setEro);
-      ncTfr().then(setTfr);
+      for (const id of wanted.split(",") as LayerId[])
+        void FETCH[id]?.().then((r) => live && setRes((c) => (c[id] === r ? c : { ...c, [id]: r })), () => {});
     };
     pull();
     const t = window.setInterval(pull, 5 * 60_000);
-    return () => window.clearInterval(t);
-  }, []);
-  // CLOUDS + FIRMS re-fetch whenever their keys change
-  useEffect(() => {
-    setClimate(null);
-    ncClimate().then(setClimate);
-  }, [settings.cloudsKey]);
-  useEffect(() => {
-    setFire(null);
-    ncFires().then(setFire);
-  }, [settings.firmsKey]);
+    return () => {
+      live = false;
+      window.clearInterval(t);
+    };
+  }, [wanted, settings.cloudsKey, settings.firmsKey]);
 
   // aircraft: only while the layer is on and the tab is visible, every 15 s,
   // around the map centre (radius from the zoom); the server caches ~12 s
@@ -725,40 +879,51 @@ export default function NCDashboard() {
     };
   }, [planes, planesAt, on.aircraft]);
 
-  const results: Record<LayerId, NCResult<NCPointFC | NCGeomFC> | null> = {
-    climate,
-    gauge,
-    fiman,
-    flow,
-    power,
-    shelter,
-    alert,
-    storm,
-    fire,
-    camera,
-    closure,
-    ero,
-    tfr,
-    aircraft,
-  };
-
-  const flyTo = (coord: [number, number], zoom = 9) =>
-    mapRef.current?.flyTo({
-      center: coord,
-      zoom,
-      duration: reduced ? 0 : 1100,
-      essential: true,
-    });
+  const results = useMemo<Partial<Record<LayerId, Res | null>>>(() => ({ ...res, aircraft }), [res, aircraft]);
 
   const pointLayers = useMemo(() => {
-    const out: (ScatterplotLayer | GeoJsonLayer | IconLayer<NCPointFC["features"][number]>)[] = [];
+    const out: Layer[] = [];
+    // a past disaster is looked at on its own, without today's weather over it
+    const showLive = view.kind !== "disaster";
     type GF = NCGeomFC["features"][number];
     type PF = NCPointFC["features"][number];
 
     // polygon-ish layers first (alerts, storm cone) so points sit on top
+    const marked = new Set(
+      view.kind === "disaster" ? disaster?.d?.fips : place?.county ? [place.county.fips] : [],
+    );
+    // every county, faintly: the state's shape under everything else, and the
+    // whole map when there is no network for the background
+    if (shapes)
+      out.push(
+        new GeoJsonLayer({
+          id: "home-state",
+          data: shapes,
+          stroked: true,
+          filled: false,
+          getLineColor: dark ? [235, 233, 228, offline ? 110 : 40] : [40, 38, 34, offline ? 130 : 48],
+          lineWidthUnits: "pixels",
+          getLineWidth: 0.7,
+          pickable: false,
+        }),
+      );
+    if (shapes && marked.size)
+      out.push(
+        new GeoJsonLayer({
+          id: "home-counties",
+          data: shapes.features.filter((f) => marked.has(f.properties.fips)),
+          stroked: true,
+          filled: view.kind === "disaster",
+          getFillColor: dark ? [255, 255, 255, 16] : [20, 20, 18, 14],
+          getLineColor: dark ? [235, 233, 228, 120] : [40, 38, 34, 130],
+          lineWidthUnits: "pixels",
+          getLineWidth: view.kind === "disaster" ? 0.8 : 1.6,
+          pickable: false,
+        }),
+      );
     for (const id of ["power", "ero", "tfr", "alert", "storm"] as const) {
       const res = results[id];
-      if (!on[id] || !res || res.disabled) continue;
+      if (!showLive || !on[id] || !res || res.disabled) continue;
       const isStorm = id === "storm";
       const isPower = id === "power";
       const isTfr = id === "tfr";
@@ -796,6 +961,7 @@ export default function NCDashboard() {
               detail: f.properties.detail,
               source: LAYER_META[id].note,
               coord: c ?? NC_CENTER,
+              zoom: 8,
               url: f.properties.url,
             });
           },
@@ -816,7 +982,9 @@ export default function NCDashboard() {
       "camera",
     ] as const) {
       const res = results[id];
-      if (!on[id] || !res || res.disabled) continue;
+      if (!showLive || !on[id] || !res || res.disabled) continue;
+      // statewide, only water that is high; every gauge once zoomed in
+      const quiet = (id === "gauge" || id === "fiman") && !close;
       const isCam = id === "camera";
       const isClosure = id === "closure";
       const isFlow = id === "flow";
@@ -824,7 +992,7 @@ export default function NCDashboard() {
       out.push(
         new ScatterplotLayer({
           id: `nc-${id}`,
-          data: (res.data as NCPointFC).features as PF[],
+          data: ((res.data as NCPointFC).features as PF[]).filter((f) => !quiet || floodRank(f.properties.category) >= 2),
           pickable: true,
           stroked: true,
           filled: !isCam,
@@ -837,7 +1005,8 @@ export default function NCDashboard() {
             if (isFlow) return 2.8;
             if (isShelter) return 5;
             const s = (f as PF).properties.severity;
-            return s <= 0 ? 2.6 : 4 + s * 3;
+            if (quiet) return 2.5 + floodRank((f as PF).properties.category);
+            return s <= 0 ? 2.6 : 4 + s * 2;
           },
           getFillColor: (f) => {
             if (isCam) return [...CAMERA_RGB, 0];
@@ -873,9 +1042,8 @@ export default function NCDashboard() {
                   .join(" · "),
               source: LAYER_META[id].note,
               coord: c,
+              zoom: 10,
               url: f.properties.url,
-              linkLabel:
-                id === "camera" ? "Open on DriveNC ↗" : undefined,
               camera: id === "camera" ? f.properties.id : undefined,
             });
             if (id === "camera") setCamBust(Date.now());
@@ -909,14 +1077,122 @@ export default function NCDashboard() {
               detail: f.properties.detail,
               source: LAYER_META.aircraft.note,
               coord: f.geometry.coordinates as [number, number],
+              zoom: 10,
             });
           },
         }),
       );
     }
+    // storm reports: this month's, or the ones filed during a past disaster
+    type RP = { lon: number; lat: number; hazard: string; name: string; spot: Spot };
+    const reports: RP[] =
+      view.kind === "disaster"
+        ? disaster?.reports && disaster.reports !== "none"
+          ? disaster.reports.features.map((f) => {
+              const p = f.properties;
+              const name = [p.place, p.county && `${p.county} County`].filter(Boolean).join(", ");
+              const coord = f.geometry.coordinates as [number, number];
+              return { lon: coord[0], lat: coord[1], hazard: p.hazard, name, spot: { title: name, detail: p.remark, source: `NWS storm report, ${p.date}`, coord, zoom: 9.5 } };
+            })
+          : []
+        : [];
+    if (reports.length)
+      out.push(
+        new ScatterplotLayer<RP>({
+          id: "home-reports",
+          data: reports,
+          pickable: true,
+          radiusUnits: "pixels",
+          getPosition: (d) => [d.lon, d.lat],
+          getRadius: 3.5,
+          getFillColor: (d) => [...hexRgb(HAZARD_DOT[d.hazard] ?? HAZARD_DOT.other), 215],
+          stroked: true,
+          lineWidthUnits: "pixels",
+          getLineWidth: 0.75,
+          getLineColor: dark ? [10, 10, 10, 220] : [255, 255, 255, 230],
+          onClick: (i: PickingInfo) => i.object && setSelected((i.object as RP).spot),
+        }),
+      );
+    // assessed places: a ring, named once there is room for the names
+    const spots = (areas ?? []).flatMap((a) => {
+      const c = centerOf(a);
+      if (view.kind === "disaster" && !(a.event?.declarations ?? []).some((x) => disaster?.d?.declarations.includes(x))) return [];
+      return c ? [{ id: a.id, name: areaTitle(a.id, a.aoi.name), c }] : [];
+    });
+    type AP = (typeof spots)[number];
+    const INK: [number, number, number] = dark ? [245, 243, 238] : [15, 15, 14];
+    const PAPER: [number, number, number] = dark ? [19, 19, 18] : [251, 250, 247];
+    out.push(
+      new ScatterplotLayer<AP>({
+        id: "home-areas",
+        data: spots,
+        pickable: true,
+        radiusUnits: "pixels",
+        getPosition: (d) => d.c,
+        getRadius: 5,
+        stroked: true,
+        lineWidthUnits: "pixels",
+        getLineWidth: 2,
+        getFillColor: [...PAPER, 255],
+        getLineColor: [...INK, 255],
+        onClick: (i: PickingInfo) => {
+          if (i.object) window.location.hash = `#/ops/${(i.object as AP).id}`;
+        },
+      }),
+    );
+    if (close)
+      out.push(
+        new TextLayer<AP>({
+          id: "home-area-names",
+          data: spots,
+          getPosition: (d) => d.c,
+          getText: (d) => d.name,
+          getSize: 13,
+          fontFamily: '"Public Sans Variable", system-ui, sans-serif',
+          fontWeight: 600,
+          fontSettings: { sdf: true },
+          outlineWidth: 4,
+          outlineColor: [...PAPER, 235],
+          getColor: [...INK, 255],
+          getTextAnchor: "start",
+          getPixelOffset: [11, 0],
+          characterSet: "auto",
+        }),
+      );
+    // where the open callout points
+    if (selected)
+      out.push(
+        new ScatterplotLayer<{ c: [number, number] }>({
+          id: "home-selected",
+          data: [{ c: selected.coord }],
+          getPosition: (d) => d.c,
+          radiusUnits: "pixels",
+          getRadius: 13,
+          filled: false,
+          stroked: true,
+          lineWidthUnits: "pixels",
+          getLineWidth: 2.5,
+          getLineColor: [...INK, 255],
+        }),
+      );
+    if (place?.point)
+      out.push(
+        new ScatterplotLayer<{ c: [number, number] }>({
+          id: "home-pin",
+          data: [{ c: place.point }],
+          getPosition: (d) => d.c,
+          radiusUnits: "pixels",
+          getRadius: 7,
+          getFillColor: [222, 72, 18, 255],
+          stroked: true,
+          lineWidthUnits: "pixels",
+          getLineWidth: 2.5,
+          getLineColor: [255, 255, 255, 255],
+        }),
+      );
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [climate, gauge, fiman, flow, alert, storm, fire, camera, closure, power, shelter, ero, tfr, aircraft, on]);
+  }, [results, aircraft, on, view, place, disaster, shapes, areas, close, dark, selected, offline]);
 
   useEffect(() => {
     if (!ready || !mapRef.current) return;
@@ -926,12 +1202,11 @@ export default function NCDashboard() {
         layers: [],
         getCursor: ({ isHovering }) => (isHovering ? "pointer" : "grab"),
         getTooltip: (info) => {
-          const f = info.object as
-            | NCPointFC["features"][number]
-            | NCGeomFC["features"][number]
+          const o = info.object as
+            | { name?: string; properties?: { title: string; value?: string } }
             | undefined;
-          if (!f) return null;
-          const p = f.properties;
+          const p = o?.properties?.title ? o.properties : o?.name ? { title: o.name, value: undefined } : null;
+          if (!p) return null;
           const cs = getComputedStyle(document.documentElement);
           return {
             text: p.value ? `${p.title} · ${p.value}` : p.title,
@@ -966,95 +1241,39 @@ export default function NCDashboard() {
     [mapRef],
   );
 
-  // ---- right-panel derived lists ----------------------------------------- //
-  const floodRanked = useMemo(
-    () =>
-      (gauge?.data.features ?? [])
-        .filter((x) => x.properties.severity >= 1)
-        .sort((a, b) => b.properties.severity - a.properties.severity)
-        .slice(0, 8),
-    [gauge],
-  );
-
-  const alertList = useMemo(() => {
-    const seen = new Set<string>();
-    return (alert?.data.features ?? [])
-      .filter((f) => {
-        const k = `${f.properties.title}|${f.properties.detail ?? ""}`;
-        if (seen.has(k)) return false;
-        seen.add(k);
-        return true;
-      })
-      .sort((a, b) => b.properties.severity - a.properties.severity)
-      .slice(0, 10);
-  }, [alert]);
-
-  // worst current risk point, top flood gauge, else a fire-weather RAWS
-  // station, else the centroid of the most severe official alert
-  const focusPoint = useMemo<[number, number] | null>(() => {
-    const worstGauge = floodRanked[0];
-    if (worstGauge) return worstGauge.geometry.coordinates as [number, number];
-    const fireStation = (climate?.data.features ?? []).find(
-      (f) => f.properties.severity >= 2,
-    );
-    if (fireStation)
-      return fireStation.geometry.coordinates as [number, number];
-    const topAlert = alertList.find((f) => f.properties.severity >= 3);
-    if (topAlert) return centroidOf(topAlert.geometry);
-    return null;
-  }, [floodRanked, climate, alertList]);
-
-  // only surface the DOT ground-truth panel when there is a genuinely elevated
-  // situation to attach it to (a gauge at moderate flood, a fire-weather RAWS
-  // station, or a severe NWS alert), not just one gauge at action stage
-  const elevatedRisk = useMemo(
-    () =>
-      (floodRanked[0]?.properties.severity ?? 0) >= 2 ||
-      (climate?.data.features ?? []).some((f) => f.properties.severity >= 2) ||
-      alertList.some((f) => f.properties.severity >= 3),
-    [floodRanked, climate, alertList],
-  );
-
-  const nearest = (feats: NCPointFC["features"], n: number, maxKm: number) => {
-    if (!focusPoint || !feats.length)
-      return [] as { c: NCPointFC["features"][number]; km: number }[];
-    const [flon, flat] = focusPoint;
-    return feats
-      .map((c) => {
-        const [lon, lat] = c.geometry.coordinates;
-        const dx = (lon - flon) * 111 * Math.cos((flat * Math.PI) / 180);
-        const dy = (lat - flat) * 111;
-        return { c, km: Math.hypot(dx, dy) };
-      })
-      .filter((x) => x.km <= maxKm)
-      .sort((a, b) => a.km - b.km)
-      .slice(0, n);
-  };
-  const nearbyCameras = useMemo(
-    () => nearest(camera?.data.features ?? [], 5, 80),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [camera, focusPoint],
-  );
-  const nearbyClosures = useMemo(
-    () => nearest((closure?.data.features ?? []).filter((f) => f.properties.full_closure !== false), 5, 80),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [closure, focusPoint],
-  );
-
-  // cameras / closures / storm are snapshot-by-design; only a live-capable feed
-  // falling back to a snapshot means we're actually offline
-  const anyStale = (["gauge", "fiman", "flow", "alert", "climate"] as const).some(
-    (id) => {
-      const r = results[id];
-      return r && !r.disabled && r.stale;
+  const live: Live | null = offline
+    ? null
+    : {
+        alert: (res.alert as NCResult<NCGeomFC>) ?? null,
+        gauge: (res.gauge as NCResult<NCPointFC>) ?? null,
+        fiman: (res.fiman as NCResult<NCPointFC>) ?? null,
+        power: (res.power as NCResult<NCGeomFC>) ?? null,
+        shelter: (res.shelter as NCResult<NCPointFC>) ?? null,
+        storm: (res.storm as NCResult<NCGeomFC>) ?? null,
+        closure: (res.closure as NCResult<NCPointFC>) ?? null,
+        camera: (res.camera as NCResult<NCPointFC>) ?? null,
+      };
+  const act: PanelActions = {
+    show: (s) => {
+      setSelected(s);
+      if (s.camera) setCamBust(Date.now());
+      flyTo(s.coord, s.zoom);
     },
-  );
+    fit: (g) => {
+      const b = bboxOf(g);
+      if (b) fitBox(b, true, 10);
+    },
+    layer: (id) => {
+      setOn((c) => ({ ...c, [id]: true }));
+      fitBox(NC_BBOX, true);
+    },
+  };
 
   const layerRows: LayerRow[] = LAYER_ORDER.map((id) => {
     const res = results[id];
     const meta = LAYER_META[id];
-    // a switched-on aircraft layer that is still loading stays in the list
-    const disabled = id === "aircraft" && on.aircraft && !res ? false : !res || !!res.disabled;
+    // still loading is not the same as not available
+    const disabled = !!res?.disabled;
     const count = res && !res.disabled ? res.data.features.length : 0;
     // a disabled layer isn't an error, say why in plain words
     let metaLine = "loading…";
@@ -1078,7 +1297,7 @@ export default function NCDashboard() {
       id,
       label: meta.label,
       meta: metaLine,
-      value: res && !res.disabled && !(id === "aircraft" && !on.aircraft) ? count.toLocaleString() : undefined,
+      value: id === "aircraft" && !on.aircraft ? undefined : !res ? "…" : !res.disabled ? count.toLocaleString() : undefined,
       checked: on[id],
       disabled,
       reason: res?.reason,
@@ -1127,309 +1346,84 @@ export default function NCDashboard() {
     ? []
     : GIBS_LAYERS.filter((l) => l.key !== "goes" && gibsOn[l.key] && l.key in gibsLatest);
 
-  const floodItems: RankedItem[] = floodRanked.map((f) => ({
-    id: f.properties.id,
-    primary: f.properties.title.replace(/ \(NC\)/, ""),
-    secondary: `${f.properties.category} · ${f.properties.value}`,
-    dot: sevCSS(f.properties.severity),
-    onSelect: () => flyTo(f.geometry.coordinates as [number, number], 10),
-  }));
-
-  const alertItems: RankedItem[] = alertList.map((f) => ({
-    id: f.properties.id,
-    primary: f.properties.title,
-    secondary: f.properties.detail?.split(" · until ")[0],
-    trailing: f.properties.detail?.split(" · until ")[1]?.replace(/^/, "to "),
-    dot: sevCSS(f.properties.severity),
-    onSelect: () => {
-      const c = centroidOf(f.geometry);
-      if (c) flyTo(c, 8);
-    },
-  }));
-
-  const riskPanels = (
-    <>
-      {climate && !climate.disabled && (
-        <section className="px-3.5 py-3">
-          <h2 className="section-title mb-2">Current conditions</h2>
-          <StatTile
-            label="Stations reporting"
-            value={climate.headline ?? "-"}
-          />
-          {(() => {
-            const fire = (climate.data.features ?? []).filter((f) => f.properties.severity >= 2);
-            return fire.length ? (
-              <p className="mt-2 rounded-sm bg-dmg1/15 px-1.5 py-1 text-2xs text-dmg1">
-                {fire.length} RAWS station{fire.length > 1 ? "s" : ""} at fire-weather risk (low fuel moisture +
-                wind)
-              </p>
-            ) : null;
-          })()}
-        </section>
-      )}
-
-      <section className="px-3.5 py-3">
-        <div className="mb-2 flex items-baseline justify-between">
-          <h2 className="section-title">Weather alerts</h2>
-          <span className="cap">{alert?.headline ?? "…"}</span>
-        </div>
-        {alert ? (
-          <RankedList
-            as="ul"
-            items={alertItems}
-          />
-        ) : (
-          <div className="skel h-12" />
-        )}
-      </section>
-
-      <section className="px-3.5 py-3">
-        <div className="mb-2 flex items-baseline justify-between">
-          <h2 className="section-title">Rivers</h2>
-          <span className="cap">{gauge?.headline ?? "…"}</span>
-        </div>
-        {gauge ? (
-          <RankedList
-            items={floodItems}
-          />
-        ) : (
-          <p className="flex items-center gap-2 text-xs text-ink-faint">
-            <span className="h-3 w-3 animate-spin rounded-full border-2 border-line-strong border-t-transparent" />
-            Loading river forecasts…
-          </p>
-        )}
-      </section>
-
-      {fire && !fire.disabled && fire.data.features.length > 0 && (
-        <section className="px-3.5 py-3">
-          <div className="mb-2 flex items-baseline justify-between">
-            <h2 className="section-title">Active fire</h2>
-            <span className="cap">{fire.headline ?? "…"}</span>
-          </div>
-          <p className="text-2xs leading-relaxed text-ink-faint">
-            NASA FIRMS heat detections; not all are wildfires.
-          </p>
-        </section>
-      )}
-
-      {storm && !storm.disabled && (
-        <section className="px-3.5 py-3">
-          <h2 className="section-title mb-1.5">Active storm</h2>
-          <ul className="space-y-1">
-            {(storm.data.features ?? []).map((f) => (
-              <li key={f.properties.id} className="text-xs text-ink">
-                {f.properties.title}
-                {f.properties.detail && (
-                  <span className="block text-2xs text-ink-faint">
-                    {f.properties.detail}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-1.5 text-2xs text-ink-faint">
-            National Hurricane Center forecast cone and track.
-          </p>
-        </section>
-      )}
-
-      {elevatedRisk &&
-        (nearbyCameras.length > 0 || nearbyClosures.length > 0) && (
-          <section className="px-3.5 py-3">
-            {nearbyClosures.length > 0 && (
-              <div className="mb-2">
-                <h2 className="section-title mb-2">Closed roads nearby</h2>
-                <RankedList
-                  items={nearbyClosures.map(({ c, km }) => ({
-                    id: c.properties.id,
-                    primary: c.properties.title,
-                    secondary: c.properties.detail,
-                    dotClassName: "bg-dmg1",
-                    trailing: `${(km * 0.621).toFixed(0)} mi`,
-                    onSelect: () => {
-                      const coord = c.geometry.coordinates as [number, number];
-                      flyTo(coord, 12);
-                      setSelected({
-                        title: c.properties.title,
-                        detail: c.properties.detail,
-                        source: LAYER_META.closure.note,
-                        coord,
-                        url: c.properties.url,
-                      });
-                    },
-                  }))}
-                />
-              </div>
-            )}
-            {nearbyCameras.length > 0 && (
-              <>
-                <h2 className="section-title mb-2">Cameras nearby</h2>
-                <RankedList
-                  items={nearbyCameras.map(({ c, km }) => ({
-                    id: c.properties.id,
-                    primary: c.properties.title,
-                    trailing: `${(km * 0.621).toFixed(0)} mi`,
-                    onSelect: () => {
-                      const coord = c.geometry.coordinates as [number, number];
-                      flyTo(coord, 12);
-                      setSelected({
-                        title: c.properties.title,
-                        source: LAYER_META.camera.note,
-                        coord,
-                        url: c.properties.url,
-                        linkLabel: "Open on DriveNC ↗",
-                        camera: c.properties.id,
-                      });
-                      setCamBust(Date.now());
-                    },
-                  }))}
-                />
-              </>
-            )}
-          </section>
-        )}
-    </>
-  );
-
+  const layerCount = LAYER_ORDER.filter((id) => on[id]).length + (radarOn ? 1 : 0) + Object.values(gibsOn).filter(Boolean).length;
   return (
-    <div className="relative h-full">
+    // phone: the map, then the panel under it, in one scroll. Wider: side by side.
+    <div className="flex h-full flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+    <section className="relative h-[46svh] shrink-0 bg-canvas md:h-auto md:min-w-0 md:flex-1" aria-label="Map">
       <div
         ref={containerRef}
         className="h-full w-full"
-        aria-label="North Carolina risk dashboard"
+        aria-label="Map of North Carolina"
       />
       <MapLoading drawn={drawn} failed={failed} />
 
-      {/* left column: title, layers, legend */}
-      <aside className="absolute left-3 top-3 z-20 flex max-h-[calc(100%-1.5rem)] w-[18rem] max-w-[calc(100vw-1.5rem)] flex-col gap-3 overflow-y-auto sm:left-4 sm:top-4">
-        <h1 className="sr-only">Conditions, North Carolina</h1>
-        <section className="panel px-4 py-3.5">
-          <button
+      {!offline && view.kind !== "disaster" && (
+        <div className="absolute left-3 top-3 z-20">
+          <Button
             onClick={() => setLayersOpen((v) => !v)}
             aria-expanded={layersOpen}
-            className="pressable -mx-1 flex w-[calc(100%+0.5rem)] items-center justify-between px-1 md:pointer-events-none"
+            aria-controls="map-layers"
+            icon={<Icon name="layers" className="h-4 w-4" />}
+            title={`${layerCount} on`}
           >
-            <span className="section-title">Map layers</span>
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 12 12"
-              aria-hidden
-              className={`text-ink-faint transition-transform duration-200 md:hidden ${layersOpen ? "rotate-180" : ""}`}
+            Layers
+          </Button>
+          {layersOpen && (
+            <section
+              id="map-layers"
+              aria-label="Map layers"
+              className="panel absolute left-0 top-[calc(100%+6px)] max-h-[min(66svh,560px)] w-[17rem] overflow-y-auto px-3.5 py-3 max-md:max-h-[36svh]"
             >
-              <path
-                d="M3 4.5L6 7.5L9 4.5"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
-              />
-            </svg>
-          </button>
-          <div className={layersOpen ? "mt-2.5" : "hidden"}>
-            <LayerToggles rows={layerRows} />
-
-            <details className="mt-3 border-t border-line pt-2.5" open={gibsRows.some((r) => r.checked)}>
-              <summary className="mb-2 cursor-pointer text-2xs font-medium text-ink-dim hover:text-ink">
-                NASA satellite imagery
-              </summary>
-              <LayerToggles rows={gibsRows} />
-              {gibsDated.map((l) => (
-                <GibsDateControl
-                  key={l.key}
-                  layer={l}
-                  time={gibsWhen(l.key)}
-                  latest={gibsLatest[l.key] ?? null}
-                  onChange={(t) => setGibsPick((s) => ({ ...s, [l.key]: t }))}
-                  onStep={(n) =>
-                    setGibsPick((s) => {
-                      const from = s[l.key] ?? gibsLatest[l.key];
-                      if (!from) return s;
-                      const to = shiftTime(l, from, n);
-                      const latest = gibsLatest[l.key];
-                      if ((latest && to > latest) || (l.since && to < l.since)) return s;
-                      return { ...s, [l.key]: to };
-                    })
-                  }
-                />
-              ))}
-            </details>
-
-            <details className="mt-2 text-2xs text-ink-faint">
-              <summary className="cursor-pointer hover:text-ink">Optional data keys</summary>
-              <p className="mt-1.5 leading-relaxed">
-                A free NC State Climate Office CLOUDS key adds current conditions: temperature, wind, rain
-                and fire-weather stations.
-              </p>
-              <KeyForm
-                hasKey={!!settings.cloudsKey}
-                placeholder="CLOUDS API hash"
-                removeLabel="remove CLOUDS key"
-                onAdd={(v) => set("cloudsKey", v)}
-                onRemove={() => set("cloudsKey", undefined)}
-              />
-            </details>
-
-            <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 border-t border-line pt-2.5">
-              {(on.gauge || on.fiman || on.flow || on.climate) && [-1, 0, 1, 2, 3].map((s) => (
-                <span
-                  key={s}
-                  className="flex items-center gap-1.5 text-2xs text-ink-faint"
-                >
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ background: sevCSS(s) }}
+              <LayerToggles rows={layerRows} />
+              <details className="mt-3 border-t border-line pt-2.5" open={gibsRows.some((r) => r.checked)}>
+                <summary className="mb-2 cursor-pointer text-xs font-medium text-ink-dim hover:text-ink">NASA satellite imagery</summary>
+                <LayerToggles rows={gibsRows} />
+                {gibsDated.map((l) => (
+                  <GibsDateControl
+                    key={l.key}
+                    layer={l}
+                    time={gibsWhen(l.key)}
+                    latest={gibsLatest[l.key] ?? null}
+                    onChange={(t) => setGibsPick((s) => ({ ...s, [l.key]: t }))}
+                    onStep={(n) =>
+                      setGibsPick((s) => {
+                        const from = s[l.key] ?? gibsLatest[l.key];
+                        if (!from) return s;
+                        const to = shiftTime(l, from, n);
+                        const latest = gibsLatest[l.key];
+                        if ((latest && to > latest) || (l.since && to < l.since)) return s;
+                        return { ...s, [l.key]: to };
+                      })
+                    }
                   />
-                  {NC_SEV_LABEL[s + 1]}
-                </span>
-              ))}
-            </div>
-
-          </div>
-        </section>
-      </aside>
-
-      {/* right: NC risk now, full panel on md+ */}
-      <aside className="absolute right-3 top-3 z-20 hidden max-h-[calc(100%-10rem)] w-[20rem] flex-col overflow-y-auto md:flex lg:right-4 lg:top-4">
-        <div className="panel divide-y divide-line overflow-hidden">
-          <div className="flex items-center justify-between px-3.5 py-2.5">
-            <span className="text-sm font-semibold text-ink">Now</span>
-            <span className="text-xs text-ink-faint">{anyStale ? "some readings are behind" : "live"}</span>
-          </div>
-          {riskPanels}
+                ))}
+              </details>
+              <details className="mt-2 text-xs text-ink-dim">
+                <summary className="cursor-pointer hover:text-ink">Add a weather station key</summary>
+                <p className="mt-1.5 leading-relaxed">A free NC State Climate Office key adds temperature, wind and fire-weather stations.</p>
+                <KeyForm
+                  hasKey={!!settings.cloudsKey}
+                  placeholder="CLOUDS API hash"
+                  removeLabel="remove CLOUDS key"
+                  onAdd={(v) => set("cloudsKey", v)}
+                  onRemove={() => set("cloudsKey", undefined)}
+                />
+              </details>
+              {(on.gauge || on.fiman || on.flow || on.climate) && (
+                <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 border-t border-line pt-2.5">
+                  {[0, 1, 2, 3].map((s) => (
+                    <span key={s} className="flex items-center gap-1.5 text-2xs text-ink-faint">
+                      <span className="h-2 w-2 rounded-full" style={{ background: sevCSS(s) }} />
+                      {NC_SEV_LABEL[s + 1]}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
         </div>
-      </aside>
-
-      {/* mobile: a compact state strip that opens the full sheet. Right edge
-          clears the map's own bottom-right zoom/compass control (~52px) so
-          the sheet's rounded corner doesn't sit on top of the compass button. */}
-      <div className="absolute bottom-3 left-3 right-14 z-20 md:hidden">
-        {riskOpen ? (
-          <div className="panel flex max-h-[70vh] flex-col divide-y divide-line overflow-y-auto">
-            <button
-              onClick={() => setRiskOpen(false)}
-              className="pressable cap self-end text-ink-faint hover:text-ink"
-            >
-              Close ✕
-            </button>
-            {riskPanels}
-          </div>
-        ) : (
-          <button
-            onClick={() => setRiskOpen(true)}
-            className="pressable panel flex w-full items-center justify-between px-3.5 py-2.5 text-xs text-ink"
-          >
-            <span className="flex flex-col text-left">
-              <span className="cap">NC risk now</span>
-              <span className="tnum text-2xs text-ink-dim">
-                {gauge?.headline ?? "flood …"} · {alert?.headline ?? "alerts …"}
-              </span>
-            </span>
-            <span className="text-ink-faint">details ↑</span>
-          </button>
-        )}
-      </div>
+      )}
 
       {/* radar playback strip */}
       {radarOn && (
@@ -1508,11 +1502,11 @@ export default function NCDashboard() {
       {selected && (
         <FeatureCallout
           title={selected.title}
-          subtitle={`${selected.source} · ${selected.coord[1].toFixed(2)}, ${selected.coord[0].toFixed(2)}`}
+          subtitle={selected.source}
           onDismiss={() => setSelected(null)}
         >
           {selected.detail && (
-            <p className="mt-2 border-t border-line pt-2 text-2xs leading-relaxed text-ink-dim">
+            <p className="mt-1.5 text-[13px] leading-relaxed text-ink-dim">
               {selected.detail}
             </p>
           )}
@@ -1538,18 +1532,43 @@ export default function NCDashboard() {
               </figure>
             ) : null;
           })()}
-          {selected.url && /^https?:/.test(selected.url) && (
-            <a
-              href={selected.url}
-              target="_blank"
-              rel="noreferrer"
-              className="pressable mt-2 inline-block rounded-md border border-accent/60 px-2 py-0.5 text-2xs text-ink hover:bg-accent hover:text-accent-ink"
-            >
-              {selected.linkLabel ?? "Open source ↗"}
-            </a>
+          {(selected.assess || (selected.url && /^https?:/.test(selected.url))) && (
+            <div className="mt-2.5 flex items-center gap-4">
+              {selected.assess && !offline && (
+                <Button size="sm" variant="primary" onClick={() => startAssess(selected.assess)}>
+                  Assess
+                </Button>
+              )}
+              {selected.url && /^https?:/.test(selected.url) && (
+                <a href={selected.url} target="_blank" rel="noreferrer" className="text-[13px] text-ink-dim underline underline-offset-2 hover:text-ink">
+                  {selected.camera ? "Open on DriveNC" : "Open source"}
+                </a>
+              )}
+            </div>
           )}
         </FeatureCallout>
       )}
+    </section>
+    <aside
+      key={viewKey}
+      className="border-t border-line bg-surface px-4 pb-8 pt-4 md:w-[380px] md:shrink-0 md:overflow-y-auto md:border-l md:border-t-0 lg:w-[408px]"
+      aria-label="Details"
+    >
+      {view.kind === "disaster" ? (
+        <DisasterPanel d={disaster?.d ?? null} err={disaster?.err ?? null} reports={disaster?.reports ?? null} shapes={shapes} areas={areas} />
+      ) : view.kind === "county" && shapes && !place?.county ? (
+        <p className="text-[14px] text-ink-dim">
+          There is no North Carolina county with that number.{" "}
+          <a className="font-medium text-ink underline underline-offset-2" href="#/">
+            Back to the map
+          </a>
+        </p>
+      ) : place ? (
+        <PlacePanel v={place} live={live} areas={areas} disasters={disasters} act={act} />
+      ) : (
+        <NowPanel live={live} areas={areas} areasErr={areasErr} sug={sug} act={act} />
+      )}
+    </aside>
     </div>
   );
 }
@@ -1625,24 +1644,4 @@ function GibsDateControl({
   );
 }
 
-// centroid of any GeoJSON geometry, good enough for a fly-to
-function centroidOf(geom: GeoJSON.Geometry): [number, number] | null {
-  const acc: [number, number] = [0, 0];
-  let n = 0;
-  const walk = (coords: unknown): void => {
-    if (
-      Array.isArray(coords) &&
-      typeof coords[0] === "number" &&
-      typeof coords[1] === "number"
-    ) {
-      acc[0] += coords[0];
-      acc[1] += coords[1];
-      n++;
-      return;
-    }
-    if (Array.isArray(coords)) coords.forEach(walk);
-  };
-  if ("coordinates" in geom)
-    walk((geom as { coordinates: unknown }).coordinates);
-  return n ? [acc[0] / n, acc[1] / n] : null;
-}
+const hexRgb = (h: string): [number, number, number] => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];

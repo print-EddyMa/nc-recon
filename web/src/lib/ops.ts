@@ -721,6 +721,27 @@ export const checkCoverageFull = (event: string, lon: number, lat: number) =>
     true,
   );
 
+/** The same check for an event nobody has saved yet. */
+export async function checkCoverageNew(body: {
+  lon: number;
+  lat: number;
+  disaster_number?: number;
+  name: string;
+  incident_begin: string;
+  eri_prefix?: string;
+  hazards: string[];
+}): Promise<{ covered: boolean; post_source?: string; pre_source?: string; reason?: string }> {
+  const r = await fetch(`${API_URL}/ops/coverage`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...authHeaders() },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(60_000),
+  });
+  const j = (await r.json().catch(() => ({}))) as { covered?: boolean; reason?: string; detail?: unknown };
+  if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? String(r.status) : typeof j.detail === "string" ? j.detail : `the photo check failed (${r.status})`);
+  return { ...j, covered: !!j.covered };
+}
+
 export const PRE_SOURCE_LABEL: Record<string, string> = {
   nc_2020_2023: "NC OneMap statewide orthos (leaf-off, 6 in)",
   naip: "USDA NAIP aerial (leaf-on, 0.3-0.6 m)",

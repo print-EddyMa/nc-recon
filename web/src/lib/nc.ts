@@ -199,6 +199,17 @@ const FLOOD_LABEL: Record<string, string> = {
   no_flooding: "Below flood stage",
 };
 
+/** 4 major, 3 moderate, 2 minor, 1 action stage, 0 below: NOAA's and the
+ * state's words for the same steps */
+export const floodRank = (category = "") => {
+  const at = ["action", "minor", "moderate", "major"].findIndex((w) => category.toLowerCase().includes(w));
+  return at + 1;
+};
+const whenET = (utc?: string) =>
+  utc && !Number.isNaN(Date.parse(utc))
+    ? new Date(utc).toLocaleString("en-US", { weekday: "short", hour: "numeric", timeZone: "America/New_York" })
+    : "the next forecast";
+
 interface NWPSStatusPart {
   primary: number;
   primaryUnit: string;
@@ -250,7 +261,7 @@ function nwpsToFC(gauges: NWPSGauge[]): NCPointFC {
         layer: "gauge",
         title: g.name || g.lid,
         detail: rising
-          ? `Forecast to rise into ${FLOOD_LABEL[fcstCat] ?? fcstCat} (${forecastStage ?? "-"} by ${fcst?.validTime ? fcst.validTime.slice(11, 16) + " UTC" : "next window"})`
+          ? `Forecast to rise into ${FLOOD_LABEL[fcstCat] ?? fcstCat} (${forecastStage ?? "-"} by ${whenET(fcst?.validTime)})`
           : forecastStage
             ? `Forecast ${forecastStage}, ${FLOOD_LABEL[fcstCat] ?? "steady"}`
             : "Observation only, no NWM forecast at this gauge",

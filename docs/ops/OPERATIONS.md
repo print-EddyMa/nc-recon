@@ -1,8 +1,8 @@
 # Event-time playbook (ops mode)
 
 Prereqs: `pipeline/.venv`, the `terratriage-tf` conda env (CNN), and
-`web` built with `VITE_API_URL` set (the Operations tab appears when an API is
-configured or `VITE_NCR_OPS_MODE=1`). Set `TERRATRIAGE_TOKEN` on any server
+`web` built with `VITE_API_URL` set. The app has two tabs, **Map** and **Field**;
+the search finds places and disasters, and everything else is in the menu (top right). Set `TERRATRIAGE_TOKEN` on any server
 reachable beyond localhost: it gates addresses, labels and exports.
 
 ```bash
@@ -12,23 +12,22 @@ cd pipeline
 ```
 
 ## T−72 h to landfall
-1. Operations → Data sources: every source green (or know which are red).
-2. Operations → New assessment → "Event not listed? Register one": name +
-   expected incident start date. Add the FEMA disaster number(s) and the NOAA
+1. Menu → Data sources: every source green (or know which are red).
+2. Map → New assessment → A new event: name + incident start date. Add the FEMA disaster number(s) and the NOAA
    emergency-imagery folder once they exist (re-register with the number; the
    event id is derived from name + year). Windows are derived from the start
    date and enforced: no image from before the incident can be used as "after".
-3. Conditions: watch river forecasts (NWPS), NWS alerts, NHC storms.
+3. Map: watch river forecasts (NWPS), NWS alerts, NHC storms.
 
 ## T0 to T+48 h
-1. Conditions: gauges, closures (DriveNC), alerts. Label anything shared as
+1. Map: alerts, damage reports, rivers; closed roads and cameras under Layers. Label anything shared as
    "exposure / early evidence": no damage layer exists yet.
 
 ## T+2 to T+10 days (imagery arrives)
-1. Operations → New assessment for each town: pick the point (the blue square
-   is the ground it will cover; outlined boxes are areas already assessed),
-   **Check imagery** (NC OneMap post-event orthos, NOAA emergency aerials, or
-   Maxar satellite, in the event's order of preference), **Run assessment**.
+1. Map → New assessment for each town (or search the town and press Assess
+   here): pick the point (the square is the ground it will cover) and **Run
+   assessment**. It first checks that photos cover the spot (NC OneMap post-event orthos, NOAA emergency aerials, or
+   Maxar satellite, in the event's order of preference).
    One runs at a time; the rest queue. **In progress** shows every job's step
    and run time and lets you cancel one.
 2. Open the area: brief the numbers from the expected counts with ranges, not
@@ -48,7 +47,7 @@ cd pipeline
    schedule), `<area>_ida.gpkg`, and `<area>_pda_narrative.html`, FEMA's PDA
    narrative (Appendix F of the July 2025 PDA guide) pre-filled where imagery
    can answer; every other item says "Not observed from imagery". Run the
-   response products (Respond tab) first so inaccessible homes are counted.
+   response plan (Summary → Response plan) first so inaccessible homes are counted.
    Inaccessible is its own column: a home keeps its remote level.
 6. **Owner records.** For an owner or renter whom a partner (legal aid, the
    county call centre) has verified, open the building and use **Owner record →
@@ -57,7 +56,8 @@ cd pipeline
    an insurer. Withdraw it from the same panel. Set `NCR_OWNER_SECRET` on the
    server (links are refused without it outside dev mode). Never for TEST areas.
 7. **Public pages**, no building-level data: `#/check` answers "how does my
-   street look" with banded shares for the buildings within about 250 m (no
+   street look" from a typed address (no need to say which town, unless the street
+   is in two) with banded shares for the buildings within about 250 m (no
    answer under 8 buildings); `#/index` and `GET /ops/index` are the NC Recon
    Index, preliminary counts with 80% ranges per area, for newsrooms, aid groups
    and other apps.

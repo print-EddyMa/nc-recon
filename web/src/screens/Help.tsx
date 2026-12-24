@@ -17,13 +17,14 @@ const SECTIONS: [string, string][] = [
 ];
 
 const START: [string, string, ReactNode][] = [
-  ["#/", "See the damage", "Assess, then open an area. Export has the FEMA packet, GIS files and brief."],
-  ["#/", "Assess a new place", "Assess, then New. Pick what happened and where. A small area takes about 5 minutes."],
-  ["#/", "Settle uncertain calls", "Open an area, then Review. Compare before and after and choose a level."],
-  ["#/", "Plan the response", "Open an area, then Respond: who is cut off, where to search first, landing sites to scout."],
+  ["#/", "Find anything", "One search for a town, county, address, grid reference, or any disaster back to 1954. Press / to start."],
+  ["#/", "See what is happening", "The map opens on weather alerts, high rivers, damage reports and open shelters. Layers adds the rest."],
+  ["#/", "See the damage", "Open an assessed place. Export has the FEMA packet, GIS files and brief."],
+  ["#/new", "Assess a new place", "New assessment. Pick what happened and where. A small area takes about 5 minutes."],
+  ["#/", "Settle uncertain calls", "In a place, open Review. Compare before and after and choose a level."],
+  ["#/", "Plan the response", "In a place, open Response plan: who is cut off, where to search first, landing sites to scout."],
   ["#/field", "Report a building", "Field. Take a photo, pick the building, choose a level. Works without signal."],
-  ["#/conditions", "Watch conditions", "River gauges, weather alerts, closed roads, shelters and cameras."],
-  ["#/county", "Track recovery", "County. Debris loads and FEMA Public Assistance projects, with Excel downloads."],
+  ["#/county", "Track recovery", "County records, in the menu. Debris loads and FEMA Public Assistance projects, with Excel downloads."],
 ];
 
 export default function Help() {
@@ -118,6 +119,7 @@ export default function Help() {
               <tbody>
                 {(
                   [
+                    [["/"], "Search"],
                     [["N"], "New assessment"],
                     [["B"], "Hold to see the before image"],
                     [["0", "4"], "Choose a damage level for the open building"],
@@ -145,7 +147,7 @@ export default function Help() {
           <Section id="access" title="Access and privacy">
             <ul className="list-disc space-y-1.5 pl-5">
               <li>Everything opens without a key. Work done without one is a suggestion until the county confirms it.</li>
-              <li>A key (top right) is needed to confirm reports and to see field photos, notes and names.</li>
+              <li>A key (in the menu) is needed to confirm reports and to see field photos, notes and names.</li>
               <li>Address searches go to OpenStreetMap from our server, not from your browser.</li>
             </ul>
           </Section>

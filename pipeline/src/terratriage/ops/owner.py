@@ -258,30 +258,98 @@ def _norm(addr: str) -> str:
     return re.sub(r"\s+", " ", a).strip()
 
 
-def find_address(area: str, q: str) -> tuple[float, float] | None:
-    """Locate a typed street address among the area's structures (the
-    responder sidecar). Returns only a point: the caller never learns which
-    building matched or what was called there."""
+_addresses: dict[str, tuple[float, dict[str, list[str]]]] = {}
+
+
+def _index(area: str) -> dict[str, list[str]]:
+    """Normalised street address -> building ids for one area (the responder
+    sidecar), kept until the file changes."""
+    p = os.path.join(OPS_OUT, f"{area}.responder.json")
+    if not os.path.exists(p):
+        return {}
+    mt = os.path.getmtime(p)
+    hit = _addresses.get(p)
+    if hit and hit[0] == mt:
+        return hit[1]
+    with open(p, encoding="utf-8") as fh:
+        rs = json.load(fh).get("structures") or {}
+    out: dict[str, list[str]] = {}
+    for nid, r in rs.items():
+        parts = (r.get("address") or "").split(",")
+        street = _norm(parts[0])
+        if street:
+            out.setdefault(street, []).append(nid)
+    _addresses[p] = (mt, out)
+    return out
+
+
+def _street_of(q: str, index: dict[str, list[str]]) -> tuple[str, str] | None:
+    """(street as stored, whatever was typed after it): "12 river rd marion nc"
+    is the street "12 river rd" and the rest "marion nc"."""
     want = _norm(q)
     if len(want) < 5 or not re.match(r"^\d+ \S", want):
         return None
-    rsp_path = os.path.join(OPS_OUT, f"{area}.responder.json")
-    if not os.path.exists(rsp_path):
-        return None
-    with open(rsp_path, encoding="utf-8") as fh:
-        rs = json.load(fh).get("structures") or {}
-    hit = None
-    for nid, r in rs.items():
-        street = _norm((r.get("address") or "").split(",")[0])
-        if street and (street == want or want.startswith(street + " ")):
-            hit = nid
-            break
+    words = want.split()
+    for n in range(len(words), 1, -1):
+        street = " ".join(words[:n])
+        if street in index:
+            return street, " ".join(words[n:])
+    return None
+
+
+def find_address(area: str, q: str) -> tuple[float, float] | None:
+    """Locate a typed street address among the area's structures. Returns only
+    a point: the caller never learns which building matched or its call."""
+    index = _index(area)
+    hit = _street_of(q, index)
     if hit is None:
         return None
+    ids = set(index[hit[0]])
     for f in _fc(area)["features"]:
-        if f["properties"]["ncr_id"] == hit:
+        if f["properties"]["ncr_id"] in ids:
             return tuple(f["properties"]["centroid"])  # type: ignore[return-value]
     return None
+
+
+def place_name(area: str) -> str:
+    aoi = (_fc(area)["properties"].get("aoi") or {})
+    return aoi.get("name") or re.sub(r"_[0-9a-f]{4}$", "", area).replace("_", " ").title()
+
+
+def find_anywhere(q: str, areas: list[str]) -> dict[str, Any]:
+    """The assessed area a typed address belongs to. The same street and number
+    can exist in two towns: then the town or ZIP that was typed decides, and
+    without one the answer is a question, never a guess."""
+    hits = []
+    for a in areas:
+        h = _street_of(q, _index(a))
+        if h:
+            hits.append((a, h[0], h[1]))
+    if not hits:
+        return {"found": None, "towns": []}
+    best = max(len(h[1]) for h in hits)              # "12 river rd ext" beats "12 river rd"
+    hits = [h for h in hits if len(h[1]) == best]
+
+    def fits(area: str, street: str, rest: str) -> bool:
+        aoi = _fc(area)["properties"].get("aoi") or {}
+        names = _norm(f"{place_name(area)} {aoi.get('county') or ''}").split()
+        words = [w for w in rest.split() if w not in ("nc", "north", "carolina", "county", "usa")]
+        return any(w in names for w in words) or any(
+            z in _zips(area, street) for z in re.findall(r"\b\d{5}\b", rest))
+
+    named = [h for h in hits if fits(*h)]
+    if len(named) == 1:
+        return {"found": named[0][0], "towns": []}
+    if len(hits) == 1:
+        return {"found": hits[0][0], "towns": []}
+    return {"found": None, "towns": sorted({place_name(h[0]) for h in hits})}
+
+
+def _zips(area: str, street: str) -> set[str]:
+    p = os.path.join(OPS_OUT, f"{area}.responder.json")
+    with open(p, encoding="utf-8") as fh:
+        rs = json.load(fh).get("structures") or {}
+    return {z for nid in _index(area).get(street, []) for z in re.findall(r"\b\d{5}\b", (rs.get(nid) or {}).get("address", "").split(",", 1)[-1])}
 
 
 def nearby(area: str, lon: float, lat: float) -> dict[str, Any]:

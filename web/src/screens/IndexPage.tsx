@@ -1,6 +1,6 @@
-// The NC Recon Index: a public, preliminary damage summary for every assessed
-// area. Counts with an 80% range, roads cut, people cut off. Nothing about
-// any one building. The same records are JSON at /ops/index for other apps.
+// The damage index: a public, preliminary summary of an assessed place. Counts
+// with an 80% range, roads cut, people cut off. Nothing about any one building.
+// The page shows one place; every place is in the JSON at /ops/index.
 import { useEffect, useState } from "react";
 import { DamageStrip, Spinner } from "../components/ui/kit";
 import { FEMA, FEMA_HEX, FEMA_LABEL, type FemaClass } from "../lib/ops";
@@ -25,7 +25,7 @@ function Area({ r }: { r: IndexRecord }) {
   const exp = Object.fromEntries(FEMA.map((c) => [c, r.damage[c]?.expected ?? 0])) as Record<FemaClass, number>;
   const sev = r.major_or_destroyed;
   return (
-    <article className="grid gap-8 border-t border-line py-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] lg:gap-14" aria-labelledby={`h-${r.area}`}>
+    <article className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] lg:gap-14" aria-labelledby={`h-${r.area}`}>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <h2 id={`h-${r.area}`} className="text-[32px] font-medium leading-none tracking-[-0.03em]">
@@ -43,8 +43,8 @@ function Area({ r }: { r: IndexRecord }) {
         <p className="mt-3 text-xs text-ink-faint">
           Imagery after: {r.imagery.after ?? "unknown"} · assessed {r.assessed_utc?.slice(0, 10)}
         </p>
-        <a className="btn-pill mt-5" href={indexUrl(r.area)}>
-          This record as JSON
+        <a className="btn-pill mt-5" href={indexUrl()}>
+          All places as JSON
         </a>
       </div>
       <div className="min-w-0">
@@ -81,49 +81,32 @@ function Area({ r }: { r: IndexRecord }) {
   );
 }
 
+/** the place shown; if it is ever retired, the first one in the index */
+const EXAMPLE = "swannanoa";
+
 export default function IndexPage() {
-  const [recs, setRecs] = useState<IndexRecord[] | null>(null);
+  const [rec, setRec] = useState<IndexRecord | null | "none">(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     loadIndex()
-      .then((l) => Promise.all(l.areas.map((a) => loadIndexRecord(a.area))))
-      .then(setRecs)
+      .then(async (l): Promise<IndexRecord | "none"> => {
+        const a = l.areas.find((x) => x.area === EXAMPLE) ?? l.areas[0];
+        return a ? loadIndexRecord(a.area) : "none";
+      })
+      .then(setRec)
       .catch((e: Error) => setErr(e.message));
   }, []);
-  const read = recs?.reduce((t, r) => t + r.buildings.assessed, 0) ?? 0;
 
   return (
     <PublicShell
       current="index"
       hero={
-        <div className="grid gap-8 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
-          <div>
-            <HeroTitle>The NC Recon Index</HeroTitle>
-            <p className="mt-5 max-w-[50ch] text-lg leading-relaxed text-ink-dim">
-              Preliminary damage counts for every area assessed, each with an 80% range.
-            </p>
-            <div className="mt-7 flex flex-wrap gap-3">
-              <a className="btn-pill primary" href={indexUrl()}>
-                Download as JSON
-              </a>
-              <a className="btn-pill" href="#/check">
-                Check a street
-              </a>
-            </div>
-          </div>
-          {recs && recs.length > 0 && (
-            <dl className="tnum grid grid-cols-2 gap-8 border-t border-line pt-5 md:border-l md:border-t-0 md:pl-8 md:pt-0">
-              <div>
-                <dt className="text-xs text-ink-faint">Areas</dt>
-                <dd className="text-[40px] font-medium leading-none tracking-[-0.03em]">{recs.length}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-ink-faint">Buildings read</dt>
-                <dd className="text-[40px] font-medium leading-none tracking-[-0.03em]">{n(read)}</dd>
-              </div>
-            </dl>
-          )}
-        </div>
+        <>
+          <HeroTitle>Damage index</HeroTitle>
+          <p className="mt-5 max-w-[60ch] text-lg leading-relaxed text-ink-dim">
+            A public damage count for every place assessed. Here is one.
+          </p>
+        </>
       }
     >
       {err && (
@@ -131,13 +114,13 @@ export default function IndexPage() {
           {err}
         </p>
       )}
-      {!recs && !err && (
+      {!rec && !err && (
         <div className="flex items-center gap-2 text-ink-dim">
-          <Spinner /> Loading the index…
+          <Spinner /> Loading…
         </div>
       )}
-      {recs?.length === 0 && <p className="text-ink-dim">No areas have been assessed yet.</p>}
-      {recs?.map((r) => <Area key={r.area} r={r} />)}
+      {rec === "none" && <p className="text-ink-dim">No places have been assessed yet.</p>}
+      {rec && rec !== "none" && <Area r={rec} />}
     </PublicShell>
   );
 }

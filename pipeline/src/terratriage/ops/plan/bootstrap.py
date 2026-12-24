@@ -186,10 +186,19 @@ def draft_from_declaration(number: int) -> Draft:
 
 def create_from_declaration(number: int, event_id: str | None = None) -> tuple[Event, Draft]:
     d = draft_from_declaration(number)
+    return add_provisional_event(event_id or d.event_id, d.name, d.incident_begin, **_fields(d)), d
+
+
+def _fields(d: Draft) -> dict[str, Any]:
     sources = [s for s, ok in (("eri", d.eri_prefix), ("maxar", d.maxar_event)) if ok]
-    ev = add_provisional_event(
-        event_id or d.event_id, d.name, d.incident_begin, state=d.state, hazards=d.hazards,
-        eri_prefix=d.eri_prefix, post_sources=sources or ["eri", "maxar"],
-        post_days=tuple(d.post_days), disaster_numbers=[d.disaster_number],
-        maxar_event=d.maxar_event)
-    return ev, d
+    return {"state": d.state, "hazards": d.hazards, "eri_prefix": d.eri_prefix,
+            "post_sources": sources or ["eri", "maxar"], "post_days": tuple(d.post_days),
+            "disaster_numbers": [d.disaster_number], "maxar_event": d.maxar_event}
+
+
+def unregistered_from_declaration(number: int) -> Event:
+    """The event a FEMA number would make, without registering it."""
+    from .events import unregistered_event
+
+    d = draft_from_declaration(number)
+    return unregistered_event(d.name, d.incident_begin, **_fields(d))

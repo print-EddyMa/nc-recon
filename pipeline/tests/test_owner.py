@@ -145,6 +145,29 @@ def test_api_lookup(ops, client):
     assert client.post("/ops/lookup", json={"area": "town", "q": "1 Elm St"}).json()["answer"] == "not_found"
 
 
+def test_lookup_without_an_area(ops, client):
+    ask = lambda q: client.post("/ops/lookup", json={"q": q}).json()   # noqa: E731
+    j = ask("12 River Road, Anywhere NC")
+    assert j["answer"] == "banded" and j["area"] == "town" and j["place"]
+    # a test area answers exactly like a place nobody has assessed
+    assert ask("99 Nowhere St") == {"answer": "not_found", "text": "No street check covers that address yet."}
+    assert "house number" in ask("River Road")["text"]
+    assert client.post("/ops/lookup", json={}).status_code == 400
+
+
+def test_same_street_in_two_towns_asks_which(ops, monkeypatch):
+    idx = {"a": {"100 main st": ["1"]}, "b": {"100 main st": ["2"]}}
+    monkeypatch.setattr(owner, "_index", lambda a: idx[a])
+    monkeypatch.setattr(owner, "_zips", lambda a, s: {"a": {"28752"}, "b": {"28777"}}[a])
+    monkeypatch.setattr(owner, "place_name", lambda a: {"a": "Marion", "b": "Spruce Pine"}[a])
+    monkeypatch.setattr(owner, "_fc", lambda a: {"properties": {"aoi": {}}, "features": []})
+    f = lambda q: owner.find_anywhere(q, ["a", "b"])   # noqa: E731
+    assert f("100 Main Street") == {"found": None, "towns": ["Marion", "Spruce Pine"]}
+    assert f("100 Main St, Marion, NC")["found"] == "a"
+    assert f("100 Main St 28777")["found"] == "b"
+    assert f("5 Elm St") == {"found": None, "towns": []}
+
+
 def test_index_is_public_and_building_free(ops, client, monkeypatch):
     from terratriage.ops.disseminate import index
 

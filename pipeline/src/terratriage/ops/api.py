@@ -733,31 +733,67 @@ def event_from_fema(req: FemaEventReq, request: Request, authorization: str | No
         raise HTTPException(502, f"could not read the declaration: {str(ex)[:200]}") from ex
 
 
-@router.get("/coverage")
-def coverage(event: str, lon: float, lat: float, request: Request, authorization: str | None = Header(default=None)):
-    """Which post-event imagery would be used at this point (no data returned).
-    Responder-only: one call fans out to several upstream catalogs."""
-    _responder(request, authorization)
+def _coverage(ev, lon: float, lat: float) -> dict:
     from .geodesy import in_us
     from .jobs import choose_post_source, choose_pre_source
-    from .plan.events import load_events
 
-    evs = load_events()
-    if event not in evs:
-        raise HTTPException(404, "unknown event")
     if not in_us(lon, lat, pad=0.1):
         return {"covered": False, "reason": "outside the United States"}
     try:
-        post = choose_post_source(evs[event], lon, lat)
+        post = choose_post_source(ev, lon, lat)
     except LookupError as ex:
         return {"covered": False, "reason": str(ex)}
     if post == "maxar":
         return {"covered": True, "post_source": post}
     try:
-        pre = choose_pre_source(evs[event], lon, lat)
+        pre = choose_pre_source(ev, lon, lat)
     except LookupError as ex:
         return {"covered": False, "post_source": post, "reason": str(ex)}
     return {"covered": True, "post_source": post, "pre_source": pre}
+
+
+@router.get("/coverage")
+def coverage(event: str, lon: float, lat: float, request: Request, authorization: str | None = Header(default=None)):
+    """Which post-event imagery would be used at this point (no data returned).
+    Responder-only: one call fans out to several upstream catalogs."""
+    _responder(request, authorization)
+    from .plan.events import load_events
+
+    evs = load_events()
+    if event not in evs:
+        raise HTTPException(404, "unknown event")
+    return _coverage(evs[event], lon, lat)
+
+
+class CoverageReq(BaseModel):
+    """An event that is not registered yet: by its FEMA number, or described."""
+    lon: float = Field(ge=-180, le=180)
+    lat: float = Field(ge=-90, le=90)
+    disaster_number: int | None = Field(default=None, ge=1, le=9999)
+    name: str = Field(default="New event", min_length=3, max_length=80)
+    incident_begin: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    eri_prefix: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{3,60}$")
+    hazards: list[str] = Field(default_factory=list, max_length=6)
+
+
+@router.post("/coverage")
+def coverage_unregistered(req: CoverageReq, request: Request, authorization: str | None = Header(default=None)):
+    """The same check for an event nobody has saved, so a place without photos
+    never leaves an empty event behind."""
+    _responder(request, authorization)
+    from .plan.bootstrap import unregistered_from_declaration
+    from .plan.events import unregistered_event
+
+    if not req.disaster_number and not req.incident_begin:
+        raise HTTPException(400, "give a FEMA disaster number or the date it started")
+    try:
+        ev = (unregistered_from_declaration(req.disaster_number) if req.disaster_number
+              else unregistered_event(req.name, req.incident_begin, hazards=req.hazards, eri_prefix=req.eri_prefix))
+    except (ValueError, LookupError) as ex:
+        raise HTTPException(400, str(ex)) from ex
+    except Exception as ex:  # noqa: BLE001 - OpenFEMA or an imagery catalog is down
+        raise HTTPException(502, f"could not read the declaration: {str(ex)[:200]}") from ex
+    return _coverage(ev, req.lon, req.lat)
 
 
 class AssessReq(BaseModel):

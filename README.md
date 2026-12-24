@@ -21,14 +21,14 @@ NC Recon calls the damage to every building from public imagery, lidar and field
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/media/app-assess.jpg" alt="An assessed area: damage by level and the buildings that need a person"></td>
+    <td width="33%"><img src="docs/media/app-conditions.jpg" alt="The map: live alerts, damage reports and rivers over flood stage across North Carolina"></td>
+    <td width="33%"><img src="docs/media/app-assess.jpg" alt="An assessed place: damage by level and the buildings that need a person"></td>
     <td width="33%"><img src="docs/media/app-respond.jpg" alt="The response plan: lifelines, search order and landing sites"></td>
-    <td width="33%"><img src="docs/media/app-conditions.jpg" alt="Live alerts, river levels and closed roads across North Carolina"></td>
   </tr>
   <tr>
+    <td><sub><b>One map.</b> North Carolina live, and one search for any place or past disaster.</sub></td>
     <td><sub><b>Assess.</b> Every building, with the ones a person should check first.</sub></td>
     <td><sub><b>Respond.</b> Lifelines, who is cut off, where to search first.</sub></td>
-    <td><sub><b>Conditions.</b> Alerts, rivers and closed roads, live.</sub></td>
   </tr>
 </table>
 
@@ -40,6 +40,10 @@ Pilots and questions: **ma.eddy.work@gmail.com**.
 
 ## What it does
 
+* **Find.** The app opens on a live map of North Carolina: weather alerts,
+  damage reports, rivers over flood stage, open shelters. One search takes a
+  town, county, street address, coordinates, US National Grid reference, or any
+  federally declared disaster since 1954.
 * **Assess.** Type a FEMA disaster number. NC Recon reads the declaration, finds
   before and after imagery for any US state, finds every building, and gives
   each one of FEMA's five damage levels with a probability and the evidence
@@ -180,7 +184,7 @@ pipeline/
   src/terratriage/ops/      plan, collect, process, analyze, disseminate, response, model, offline
   config/                   events, hazards, context rules, crosswalks, FEMA damage matrix
   tests/                    pytest (offline)
-web/                        React app: Assess, Field, County, Verify, Conditions, Help; the home page in web/home
+web/                        React app: the map and its search, Field, and the pages in the menu; the home page in web/home
 deploy/                     Cloudflare Worker and the live server
 docs/                       operations, deployment, models, data
 ```
