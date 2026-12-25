@@ -166,7 +166,11 @@ function Start({ area }: { area?: string }) {
           <>
             <p className="mt-4 text-[15px] text-ink">
               <b>{homes(pre.homes)}.</b> The first wave visits about {n0(pre.first_wave_homes)}, at {pre.first_wave_stops} stops.
-              {pre.short && " On a list this short, expect to visit most of the homes."}
+              {pre.short
+                ? " On a list this short, expect to visit most of the homes."
+                : pre.homes < 1000
+                  ? " Expect to visit a quarter to two thirds of the homes in all."
+                  : " Expect 160 to 560 visits in all, or 800 and more if fewer than 3 in 100 homes are badly damaged."}
             </p>
             <p className="mt-1 text-[13px] text-ink-dim">{pre.note}. The count covers only these homes.</p>
             <label className="mt-4 block text-xs font-medium text-ink-dim">
@@ -332,6 +336,11 @@ function Panel({ st, onState, stale }: { st: CountState; onState: (s: CountState
             </b>
             . Crews found {n0(k.found)} at {homes(k.visited)}.
           </p>
+          {st.asof && !st.example && (
+            <p className="mt-1 text-[13px] text-ink-faint">
+              Last result {new Date(st.asof.last_result_utc).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+            </p>
+          )}
           {st.truth != null && (
             <p className="mt-2 text-[15px] text-ink">
               Rescue teams rated all {n0(st.homes)}. The true number was <b className="tnum">{n0(st.truth)}</b>.
@@ -368,7 +377,7 @@ function Panel({ st, onState, stale }: { st: CountState; onState: (s: CountState
               >
                 Close the wave
               </Button>
-              <p className="mt-2 text-[13px] text-ink-dim">The number changes only when a whole wave is closed.</p>
+              <p className="mt-2 text-[13px] text-ink-dim">Results from this wave count once it is closed.</p>
             </>
           ) : !k ? (
             send("Send the first wave")
@@ -452,6 +461,7 @@ function Panel({ st, onState, stale }: { st: CountState; onState: (s: CountState
                     ))}
                   </tbody>
                 </table>
+                <p className="mt-2 text-xs text-ink-dim">Each level is estimated on its own. These ranges have not been tested on their own.</p>
               </Disclosure>
             )}
             <Disclosure title="How this number is made">
@@ -461,8 +471,9 @@ function Panel({ st, onState, stale }: { st: CountState; onState: (s: CountState
                   number. Imagery and maps only decide where to look.
                 </p>
                 <p>
-                  In 153 past disasters the method had not seen, the range held the true number at least 9 times in 10, and the "at least"
-                  figure was right at least 19 times in 20.
+                  {st.short
+                    ? "Lists this short were checked on parts of past disasters used to build the method. The range held the true number at least 9 times in 10."
+                    : 'In 153 past disasters the method had not seen, the range held the true number at least 9 times in 10, and the "at least" figure was right at least 19 times in 20.'}
                 </p>
                 <p>
                   Homes nobody could rate widen the range: {n0(k.unreached)} so far. The low end treats them as undamaged, the high end as
@@ -536,8 +547,8 @@ function CrewLinks({ id, crews }: { id: string; crews: number }) {
         await navigator.clipboard.writeText(url);
         toast(crews > 1 ? `Link for crew ${n} copied` : "Link copied");
       }
-    } catch {
-      /* closed the share sheet */
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") toast("Copy this link", { description: url, duration: 20_000 }); // else they closed the share sheet
     }
   };
   return (

@@ -265,6 +265,17 @@ def _look(doc: dict[str, Any], wave: dict[str, Any], calls: dict[str, dict[str, 
             **{k: e[k] for k in ("found", "visited", "unreached", "estimate", "low", "high", "complete")}}
 
 
+def _asof(doc: dict[str, Any], log: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The number as it stands now, and how much was known. Results that arrive
+    after a wave closes move it, so every printout says what it was made from."""
+    waves, calls, _ = _progress(log)
+    closed = [w for w in waves if w["closed_utc"]]
+    if not closed:
+        return None
+    got = [r["utc"] for r in log if r["e"] == "visit"]
+    return {**_look(doc, closed[-1], calls), "results": len(got), "last_result_utc": max(got)}
+
+
 def _advice(doc: dict[str, Any], wave: dict[str, Any], calls: dict[str, dict[str, Any]], look: dict[str, Any]) -> dict[str, Any]:
     """What to do next, and why."""
     every = sum(s["stops"] for s in doc["plan"]["strata"])
@@ -287,7 +298,8 @@ def _advice(doc: dict[str, Any], wave: dict[str, Any], calls: dict[str, dict[str
 
 def state(cid: str, homes: bool = False) -> dict[str, Any]:
     doc = load(cid)
-    waves, calls, done = _progress(_log(cid))
+    log = _log(cid)
+    waves, calls, done = _progress(log)
     closed = [w for w in waves if w["closed_utc"]]
     looks = [_look(doc, w, calls) for w in closed]
     pl = doc["plan"]
@@ -295,6 +307,7 @@ def state(cid: str, homes: bool = False) -> dict[str, Any]:
            "created_utc": doc["created_utc"], "source": doc["source"],
            "homes": pl["homes"], "stops": sum(s["stops"] for s in pl["strata"]), "fingerprint": pl["fingerprint"], "seed": pl["seed"],
            "finished": done, "waves": waves, "looks": looks, "open": bool(waves and not waves[-1]["closed_utc"]),
+           "short": pl["homes"] < SHORT, "asof": _asof(doc, log),
            "stated": count.LEVEL, "advice": None, "levels": None,
            "rare": bool(looks and looks[-1]["estimate"] < RARE * pl["homes"])}
     if closed:
@@ -493,6 +506,11 @@ def sheet_html(cid: str) -> str:
             if st["example"] else '<p class="warn"><b>Practice.</b> Made without a county key. Not a county record.</p>'
             if not st["official"] else "")
     draft = "" if st["finished"] else '<p class="warn"><b>In progress.</b> More visits may follow.</p>'
+    tested = ("Lists this short were checked on parts of past disasters used to build the method. The range held the true number at least "
+              "9 times in 10." if st["short"] else
+              "Tested against FEMA's own home inspections and state damage surveys in 153 past disasters the method had not seen, a range "
+              'made this way held the true number at least 9 times in 10, and the "at least" figure was right at least 19 times in 20.')
+    asof = f"As of {st['asof']['last_result_utc'][:16].replace('T', ' ')} UTC, from {n(st['asof']['results'])} results received."
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Damage count: {e(st['name'])}</title>
 <style>
@@ -506,6 +524,7 @@ code{{font-size:.8rem;word-break:break-all}} @media print{{body{{margin:0;max-wi
 {prac}{draft}
 <p class="big">At least {n(k['low'])} homes destroyed or with major damage</p>
 <p>Best estimate <b>{n(k['estimate'])}</b>. Range <b>{n(k['low'])} to {n(k['high'])}</b>. Crews found {n(k['found'])} themselves at {n(k['visited'])} homes visited.</p>
+<p class="meta">{asof}</p>
 <h2>What this covers</h2>
 <p>{n(st['homes'])} residential buildings. {e(st['source']['note'])}. Homes that are not on that list are not counted. A building with several units is one record.</p>
 <h2>By FEMA level</h2>
@@ -515,7 +534,7 @@ code{{font-size:.8rem;word-break:break-all}} @media print{{body{{margin:0;max-wi
 <table><thead><tr><th>Wave</th><th>Homes visited</th><th>Not reached</th><th>Badly damaged</th><th>Range</th></tr></thead><tbody>{wv}</tbody></table>
 {unre}<p>{photos} of {len(severe)} badly damaged homes have a photo on file.</p>
 <h2>How the number was reached</h2>
-<p>The homes to visit were drawn at random before anyone went out, more often where damage was likely. The visits decide the number; imagery and maps only decided where to look. The range comes from exact binomial limits on what crews found, allowing for neighbouring homes being alike. Tested against FEMA's own home inspections and state damage surveys in 153 past disasters the method had not seen, a range made this way held the true number at least 9 times in 10, and the "at least" figure was right at least 19 times in 20.</p>
+<p>The homes to visit were drawn at random before anyone went out, more often where damage was likely. The visits decide the number; imagery and maps only decided where to look. The range comes from exact binomial limits on what crews found, allowing for neighbouring homes being alike. {e(tested)}</p>
 <p>This supports a request for a joint preliminary damage assessment. It does not replace the list of damaged homes FEMA asks for. There is no set number of homes that guarantees a declaration.</p>
 <h2>To check it</h2>
 <p class="meta">Drawn {e(st['created_utc'])} with seed {st['seed']}. Method {count.VERSION}. Fingerprint of the drawn list:<br><code>{e(st['fingerprint'])}</code></p>
@@ -532,9 +551,10 @@ def export_zip(cid: str) -> bytes:
         z.writestr("visits.csv", visits_csv(cid))
         z.write(os.path.join(d, "plan.json"), "plan.json")
         z.write(os.path.join(d, "log.jsonl"), "log.jsonl")
+        z.writestr("stated.json", json.dumps(state(cid)["asof"], indent=1))
         z.writestr("README.txt", "Damage count made with NC Recon.\n\ncount.html   the statement; print it or save it as PDF\n"
                    "visits.csv   every home on the visit list and what was found\nplan.json    the list of homes, the seed and the drawn order\n"
-                   "log.jsonl    every step in the order it was recorded\n\nTo draw the list and work out the number again:\n"
+                   "log.jsonl    every step in the order it was recorded\nstated.json  the number on the statement\n\nTo draw the list and work out the number again:\n"
                    "  python -m terratriage.ops.survey verify <this file>\n\nContains the locations of single homes. Share with emergency "
                    "management only.\n")
     return buf.getvalue()
@@ -546,6 +566,7 @@ def verify(path: str) -> list[str]:
     with zipfile.ZipFile(path) as z:
         doc = json.loads(z.read("plan.json"))
         log = [json.loads(x) for x in z.read("log.jsonl").decode().splitlines() if x.strip()]
+        shown = json.loads(z.read("stated.json"))
     H, pl, bad = doc["homes"], doc["plan"], []
     again = count.plan([h[0] for h in H], [h[1] for h in H], [h[2] for h in H], [h[4] for h in H],
                        stops=sum(s["first_round"] for s in pl["strata"]), per_stop=pl["per_stop"], seed=pl["seed"])
@@ -560,19 +581,27 @@ def verify(path: str) -> list[str]:
             look.pop("closed_utc")
             if look != r["stated"]:
                 bad.append(f"wave {look['wave']}: stated {r['stated']['low']} to {r['stated']['high']}, worked out {look['low']} to {look['high']}")
+    now = _asof(doc, log)
+    if shown != now:
+        bad.append(f"the statement says {shown and shown['low']} to {shown and shown['high']}, worked out {now and now['low']} to {now and now['high']}")
     return bad
+
+
+def for_area(area: str) -> dict[str, Any] | None:
+    """The newest county count of an assessed area that has a number."""
+    return next((c for c in listing() if c["area"] == area and c["look"] and not c["example"]), None)
 
 
 def for_packet(area: str, homes: bool) -> dict[str, str]:
     """Files to put beside an area's FEMA packet: the newest county count of
     it. The visit list names single homes, so only key holders get that."""
-    for c in listing():
-        if c["area"] == area and c["look"] and not c["example"]:
-            out = {f"{area}_count.html": sheet_html(c["id"])}
-            if homes:
-                out[f"{area}_count_visits.csv"] = visits_csv(c["id"])
-            return out
-    return {}
+    c = for_area(area)
+    if not c:
+        return {}
+    out = {f"{area}_count.html": sheet_html(c["id"])}
+    if homes:
+        out[f"{area}_count_visits.csv"] = visits_csv(c["id"])
+    return out
 
 
 if __name__ == "__main__":

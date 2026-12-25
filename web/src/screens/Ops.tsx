@@ -63,6 +63,7 @@ import {
 } from "../lib/ops";
 import { API_URL } from "../lib/catalog";
 import { EVENT_TYPES, pendingAssess, type AssessPrefill, type EventTypeId } from "../lib/suggest";
+import { loadCounts, type CountRow } from "../lib/count";
 import { areaTitle, plainEvent, sevOf } from "../lib/areas";
 import { loadAreasShared } from "../lib/find";
 import { useJobs } from "../lib/jobs";
@@ -811,11 +812,32 @@ function AreaOverview({
   const sev = sevOf(p);
   const [lo, hi] = sevRange(p);
   const max = Math.max(1, ...FEMA.map((c) => p.expected_counts[c] ?? 0));
+  // a count from visits outranks the imagery's number
+  const [counted, setCounted] = useState<CountRow | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadCounts().then(
+      (r) => live && setCounted(r.find((c) => c.area === p.aoi.id && !c.example && c.look) ?? null),
+      () => live && setCounted(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [p.aoi.id]);
   return (
     <div className="pt-4">
+      {counted?.look && (
+        <a href={`#/count/${counted.id}`} className="group mb-4 block border-b border-line pb-4">
+          <div className="text-[13px] text-ink-dim">Destroyed or major damage, counted from visits</div>
+          <div className="title-display tnum text-[28px] leading-tight text-ink">At least {n0(counted.look.low)}</div>
+          <div className="tnum text-[13px] text-ink-dim group-hover:underline">
+            Range {n0(counted.look.low)} to {n0(counted.look.high)}, from {n0(counted.look.visited)} of {n0(counted.homes)} homes
+          </div>
+        </a>
+      )}
       <div className="grid grid-cols-2 gap-4">
-        <Figure big label="Major or Destroyed" value={`~${n0(sev)}`} />
-        <Figure big label="Buildings read" value={n0(p.n_structures - p.not_assessed.total)} />
+        <Figure big={!counted} label="Major or Destroyed, from imagery" value={`~${n0(sev)}`} />
+        <Figure big={!counted} label="Buildings read" value={n0(p.n_structures - p.not_assessed.total)} />
       </div>
       {hazardsOf(p).some((h) => ["riverine_flood", "flash_flood", "landslide"].includes(h)) && (
         <p className="mt-3 text-[13px] leading-snug text-ink-dim">

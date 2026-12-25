@@ -10,6 +10,7 @@ import {
   recordVisit,
   savedList,
   saveList,
+  sendProblem,
   useWaiting,
   type CrewList,
   type Outcome,
@@ -39,7 +40,7 @@ const feet = (a: { lon: number; lat: number }, b: { lon: number; lat: number }) 
   Math.hypot((a.lon - b.lon) * 111320 * Math.cos((a.lat * Math.PI) / 180), (a.lat - b.lat) * 110540) * 3.28084;
 const far = (ft: number) => (ft < 1000 ? `${Math.round(ft / 10) * 10} ft` : `${(ft / 5280).toFixed(1)} mi`);
 
-export function Visits({ join, onLeave }: { join?: { id: string; crew: number }; onLeave: () => void }) {
+export function Visits({ join, canRate, onLeave }: { join?: { id: string; crew: number }; canRate: boolean; onLeave: () => void }) {
   const [list, setList] = useState<CrewList | null>(() => {
     const l = savedList();
     return l && (!join || (l.state.id === join.id && l.crew === join.crew)) ? l : null;
@@ -138,8 +139,9 @@ export function Visits({ join, onLeave }: { join?: { id: string; crew: number };
             {done} of {homes.length} homes done
           </span>
         )}
-        {unsent > 0 && `, ${unsent} waiting for signal`}
+        {unsent > 0 && (sendProblem() ? `, ${unsent} not sent` : `, ${unsent} waiting for signal`)}
       </p>
+      {unsent > 0 && sendProblem() && <p className="mt-1 text-[13px] text-st-bad">Not sent: {sendProblem()}. The results are safe on this phone.</p>}
       {err && <p className="mt-1 text-[13px] text-st-warn">{err}</p>}
       {refused.length > 0 && (
         <p className="mt-2 text-[13px] text-st-bad">
@@ -154,13 +156,13 @@ export function Visits({ join, onLeave }: { join?: { id: string; crew: number };
       ) : !stops.length || st.finished ? (
         <p className="mt-4 text-sm text-ink-dim">{st.finished ? "This count is finished." : again ? "Every home sent out so far has been rated. The next wave appears here when it goes out." : "No homes are assigned to this crew yet."}</p>
       ) : (
-        <Stops key={`${st.id}-${st.waves.length}-${st.open}-${crew}`} list={list} stops={stops} again={again} onMark={mark} />
+        <Stops key={`${st.id}-${st.waves.length}-${st.open}-${crew}`} list={list} stops={stops} again={again} canRate={canRate} onMark={mark} />
       )}
     </div>
   );
 }
 
-function Stops({ list, stops, again, onMark }: { list: CrewList; stops: VisitStop[]; again: boolean; onMark: (home: string, o: Outcome) => void }) {
+function Stops({ list, stops, again, canRate, onMark }: { list: CrewList; stops: VisitStop[]; again: boolean; canRate: boolean; onMark: (home: string, o: Outcome) => void }) {
   const [tried, setTried] = useState<Set<string>>(() => new Set()); // gone back to, and still not reached
   const open = (h: VisitHome) => (again ? !rated(h.outcome) && !tried.has(h.id) : !h.outcome);
   const undone = (s: VisitStop) => s.homes.some(open);
@@ -231,7 +233,9 @@ function Stops({ list, stops, again, onMark }: { list: CrewList; stops: VisitSto
       <div className="relative mt-2 h-44 overflow-hidden rounded border border-line">
         <CountMap visits={stop.homes} selected={home?.id} onPick={setHomeId} me={me} close />
       </div>
-      {home ? (
+      {!canRate ? (
+        <p className="mt-4 text-sm text-ink-dim">Your key can look but not record visits.</p>
+      ) : home ? (
         <Rate key={home.id} n={stop.homes.indexOf(home) + 1} home={home} photos={list.state.official} onSave={save} />
       ) : after >= 0 ? (
         <Button variant="primary" className="mt-4 !h-12 w-full text-base" onClick={() => go(after)}>
@@ -270,6 +274,7 @@ function Stops({ list, stops, again, onMark }: { list: CrewList; stops: VisitSto
       >
         Directions to this stop
       </a>
+      <p className="mt-2 text-[13px] text-ink-dim">Going where there is no signal? Keep this page open. Results stay on this phone and send themselves later.</p>
     </>
   );
 }

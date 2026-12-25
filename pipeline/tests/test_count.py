@@ -133,6 +133,28 @@ def test_to_the_end_and_checked_by_someone_else(store, tmp_path):
         assert survey.verify(str(bad))
 
 
+def test_a_late_result_shows_on_the_statement_and_still_checks(store, tmp_path):
+    doc = survey.create("Creek", {"kind": "list", "csv": _csv()}, "Pat", True, seed=1)
+    cid, truth = doc["id"], _truth(doc)
+    survey.open_wave(cid, "Pat")
+    v = _visits(cid, truth)
+    survey.add_visits(cid, v[:120], "Pat")
+    survey.close_wave(cid, "Pat")
+    before = survey.state(cid)["asof"]
+    survey.add_visits(cid, v[120:], "Pat")
+    after = survey.state(cid)["asof"]
+    assert (before["results"], after["results"]) == (120, 160) and (after["low"], after["high"]) != (before["low"], before["high"])
+    assert "from 160 results received" in survey.sheet_html(cid)
+    p = tmp_path / "x.zip"
+    p.write_bytes(survey.export_zip(cid))
+    assert survey.verify(str(p)) == []
+    bad = tmp_path / "bad.zip"
+    with zipfile.ZipFile(p) as a, zipfile.ZipFile(bad, "w") as b:
+        for n in a.namelist():
+            b.writestr(n, json.dumps({**json.loads(a.read(n)), "low": 1}) if n == "stated.json" else a.read(n))
+    assert "the statement says 1 to" in survey.verify(str(bad))[0]
+
+
 def test_hard_to_reach_homes_come_before_more_visits(store):
     doc = survey.create("Creek", {"kind": "list", "csv": _csv()}, "Pat", True, seed=1)
     cid, truth = doc["id"], _truth(doc)
@@ -181,7 +203,7 @@ def test_a_county_count_over_http(store, client):  # noqa: F811
     sheet = client.get(f"/ops/count/{cid}/sheet.html", headers=H)
     assert f"At least {k['low']} homes" in sheet.text and "—" not in sheet.text
     z = zipfile.ZipFile(io.BytesIO(client.get(f"/ops/count/{cid}/export.zip", headers=H).content))
-    assert set(z.namelist()) == {"count.html", "visits.csv", "plan.json", "log.jsonl", "README.txt"}
+    assert set(z.namelist()) == {"count.html", "visits.csv", "plan.json", "log.jsonl", "stated.json", "README.txt"}
     log = [json.loads(x) for x in open(store / "audit.log")]
     drawn = next(i for i, x in enumerate(log) if x["action"] == "count_drawn")
     assert log[drawn]["fingerprint"] == st["fingerprint"] and any(x["action"] == "count_stated" for x in log[drawn:])

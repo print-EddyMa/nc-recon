@@ -39,8 +39,10 @@ the number that could not be reached, and a visit schedule. The count gives thos
    is one group.
 4. **The draw.** Stops are shuffled with a random seed. The order is hashed
    (SHA-256) and the hash goes into the audit log before the first visit.
-5. **Waves.** 40 stops, then 20 at a time. The number moves only when a whole wave
-   is closed. A home not visited by then counts as not reached.
+5. **Waves.** 40 stops, then 20 at a time. A wave enters the number only once it is
+   closed. A home not visited by then counts as not reached. A result that arrives
+   later, from a phone that had no signal or a crew that went back, replaces that,
+   so the number can still move. Every statement gives the time of the last result.
 6. **The range.** Exact (Clopper-Pearson) limits for each group on the effective
    number of homes, which is lower than the number visited when neighbours are alike
    (Korn and Graubard, as used by the National Center for Health Statistics). Groups
@@ -128,7 +130,8 @@ The true number was 64.
 
 ## Checking a count
 
-`Download with visit log` gives the list, the seed, the drawn order and every step.
+`Download with visit log` gives the list, the seed, the drawn order, every step and
+the number as it stood.
 Anyone can redraw the list and work the numbers out again:
 
 ```bash

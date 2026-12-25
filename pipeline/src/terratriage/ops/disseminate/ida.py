@@ -302,20 +302,30 @@ def build(area: str, out_dir: str | None = None) -> dict[str, Any]:
     except Exception as ex:  # noqa: BLE001 - the spreadsheet is the required format
         print(f"[ida] {area}: GeoPackage skipped ({str(ex)[:120]})")
 
+    # ---- the count from visits, when the county has one; it outranks the imagery ----
+    from .. import survey
+
+    c = survey.for_area(area)
+    k = c["look"] if c else None
+    counted = (f"From visits: at least {k['low']:,} homes destroyed or with major damage, best estimate {k['estimate']:,}, range "
+               f"{k['low']:,} to {k['high']:,}, of {c['homes']:,} on the list. Crews rated {k['visited']:,} homes. See "
+               f"{area}_count.html. Use this for the number of homes. The levels from imagery in this packet show where to look."
+               if k else "")
+
     # ---- narrative ----
     facts = {"homes": len(ia), "lvl": lvl_total, "expected": dict(expected), "inacc_known": inacc_known,
              "inacc_debris": inacc_debris, "iso_computed": iso is not None, "severe": severe,
              "severe_mh": severe_mh, "review": review, "business": dict(business), "streets": streets,
              "sectors": sectors, "clusters": clusters, "by": by, "hazards": hazards, "note": note,
              "img": ", ".join(map(words.dates, img_dates)) or words.dates(img_range), "needs": (rsp or {}).get("needs") or {},
-             "impact": _load(f"{area}.impact.json") or {}, "props": props}
+             "impact": _load(f"{area}.impact.json") or {}, "props": props, "counted": counted}
     p = os.path.join(d, f"{area}_pda_narrative.html")
     with open(p, "w", encoding="utf-8") as fh:
         fh.write(narrative_html(area, run, state, generated, facts))
     paths["narrative"] = p
 
     with open(os.path.join(d, "README.txt"), "w", encoding="utf-8") as fh:
-        fh.write(f"NC Recon IDA packet: {area}\n\n{DISCLAIMER}\n\n{note}\n\n"
+        fh.write(f"NC Recon IDA packet: {area}\n\n{DISCLAIMER}\n\n" + (f"{counted}\n\n" if counted else "") + f"{note}\n\n"
                  "Contains street addresses. Share with emergency management only; do not post publicly.\n\n"
                  f"{area}_ida.xlsx: IA homes in FEMA survey fields (sheet 'IA homes'), summary counts, homes by "
                  "type, roads cut, site visit schedule, method and sources.\n"
@@ -427,6 +437,7 @@ def narrative_html(area: str, run: dict[str, Any], state: str, generated: str, f
     sched_li = "".join(f"<li>USNG {_e(s['usng_1km'])}: {round(s['major_or_destroyed_expected'])} expected Major or "
                        f"Destroyed, {s['cut_off_buildings']} cut off, {s['needs_review']} to verify</li>"
                        for s in f["sectors"]) or "<li>Open the area's Respond tab, choose Rebuild, then download this packet again.</li>"
+    counted = f"<h2>Number of homes</h2>\n<p><b>{_e(f['counted'])}</b></p>\n" if f.get("counted") else ""
     title = f"Initial damage assessment: {(aoi.get('id') or area).replace('_', ' ').title()}"
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_e(title)}</title>
@@ -442,6 +453,7 @@ th[scope=row]{{width:2.2rem;color:#5b544a;font-weight:500}} td p{{margin:.2rem 0
 <p class="meta">{_e(ev.get('name') or '')} · {_e(', '.join(ev.get('declarations') or []))} · {_e(aoi.get('county') or '')} County, {_e(state)} · imagery {_e(f['img'])} · {_e(words.when(generated))}</p>
 <p class="warn"><b>Remote assessment.</b> {_e(f['note'])} {_e(DISCLAIMER)}</p>
 
+{counted}
 <h2>Joint PDA plan of action: Individual Assistance items</h2>
 <p><b>Methodology for validating degree of damage.</b> NC Recon's remote calls from imagery, with {f['review']} homes flagged to verify first. Validate the flagged homes and a sample of the rest door to door or by windshield survey, highest sectors first.</p>
 <table><thead><tr><th>Level</th><th>Homes at this most likely level</th><th>Expected homes</th></tr></thead><tbody>{counts}</tbody></table>

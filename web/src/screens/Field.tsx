@@ -123,6 +123,7 @@ export default function Field({ join }: { join?: { id: string; crew: number } })
         {tab === "visits" ? (
           <Visits
             join={join}
+            canRate={canWrite}
             onLeave={() => {
               setVisits(false);
               setTab("new");

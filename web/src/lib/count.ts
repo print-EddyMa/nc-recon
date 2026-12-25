@@ -64,6 +64,9 @@ export interface CountState {
   finished: boolean;
   open: boolean;
   rare: boolean;
+  /** a list under 300 homes: tested less, and most of it gets visited */
+  short: boolean;
+  asof: (Look & { results: number; last_result_utc: string }) | null;
   waves: { n: number; stops: number[]; crews: number; opened_utc: string; closed_utc: string | null }[];
   looks: Look[];
   advice: Advice | null;
@@ -117,7 +120,7 @@ class Refused extends Error {
 async function problem(r: Response): Promise<Refused> {
   if (r.status === 401) return new Refused(401, "This needs your county's NC Recon key (Access key, in the menu)");
   const d = await r.json().then((j: { detail?: unknown }) => j.detail, () => null);
-  return new Refused(r.status, typeof d === "string" ? d.charAt(0).toUpperCase() + d.slice(1) : `The server did not accept this (${r.status})`);
+  return new Refused(r.status, typeof d === "string" ? d.charAt(0).toUpperCase() + d.slice(1) : `The server ${r.status >= 500 ? "had a problem" : "did not accept this"} (${r.status})`);
 }
 
 export const loadCounts = () => ask<CountRow[]>("");
@@ -204,6 +207,9 @@ export function recordVisit(count: string, v: Visit): boolean {
   return true;
 }
 let sending = false;
+let why: string | null = null;
+/** Why results are not going through although there is signal. */
+export const sendProblem = () => why;
 export async function sendVisits(): Promise<void> {
   if (sending || !navigator.onLine) return;
   sending = true;
@@ -218,9 +224,11 @@ export async function sendVisits(): Promise<void> {
           visits: batch.map(({ id, home, level, at, photo }) => ({ id, home, level, at, photo })),
         });
         write(OUT, waiting().filter((w) => !ids.has(w.id)));
+        why = null;
       } catch (e) {
         // refused for good (the count is finished, the home is not on it): keep it and say why.
-        // No signal, no key or a busy server: try again later.
+        // No signal, no key or a busy server: say so, and try again later.
+        why = e instanceof Refused ? e.message : null;
         if (e instanceof Refused && [400, 404, 409, 422].includes(e.status))
           write(OUT, waiting().map((w) => (ids.has(w.id) ? { ...w, error: e.message } : w)));
         else return;
