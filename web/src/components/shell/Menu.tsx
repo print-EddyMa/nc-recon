@@ -51,6 +51,7 @@ function Items({ close }: { close: () => void }) {
   return (
     <nav aria-label="More" className="-m-1.5">
       {link("#/verify", "Check uncertain buildings")}
+      {link("#/count", "Count damaged homes")}
       {link("#/county", "County records")}
       {link("#/sources", "Data sources", !API_URL || err || offline ? "not checked" : away ? `${away} behind` : undefined)}
       {link("#/help", "Help")}

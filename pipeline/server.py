@@ -149,6 +149,7 @@ app.include_router(sitbrief_router)
 app.include_router(checks_router)
 app.include_router(owner_router)
 app.include_router(county_router)
+app.include_router(__import__("terratriage.ops.count_api", fromlist=["router"]).router)  # damage counts
 app.include_router(__import__("terratriage.ops.corpus_api", fromlist=["router"]).router)  # history-and-benchmark corpus
 app.include_router(__import__("terratriage.ops.alphaearth_api", fromlist=["router"]).router)  # AlphaEarth change layer
 app.include_router(__import__("terratriage.ops.suggestions_api", fromlist=["router"]).router)  # recent-event suggestions

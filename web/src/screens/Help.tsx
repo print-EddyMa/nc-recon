@@ -23,6 +23,7 @@ const START: [string, string, ReactNode][] = [
   ["#/new", "Assess a new place", "New assessment. Pick what happened and where. A small area takes about 5 minutes."],
   ["#/", "Settle uncertain calls", "In a place, open Review. Compare before and after and choose a level."],
   ["#/", "Plan the response", "In a place, open Response plan: who is cut off, where to search first, landing sites to scout."],
+  ["#/count", "Count damaged homes", "In the menu. Crews visit a drawn sample of homes; you get at least how many are badly damaged, with a range."],
   ["#/field", "Report a building", "Field. Take a photo, pick the building, choose a level. Works without signal."],
   ["#/county", "Track recovery", "County records, in the menu. Debris loads and FEMA Public Assistance projects, with Excel downloads."],
 ];

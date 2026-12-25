@@ -171,6 +171,7 @@ Verified by blackholing hosts in the container (`--add-host=<host>:127.0.0.1`).
 | `NCR_CSP_CONNECT` | (none) | extra origins the browser may call directly |
 | `NCR_DEV_OPEN` | off | local development only |
 | `NCR_KEYS_FILE` | `data/keys.json` | personal keys (admin, inspector, viewer), stored as SHA-256 only |
+| `NCR_COUNT_DIR` | `data/count` | damage counts: the drawn list and the log of every visit |
 | `NCR_FIELD_DIR` | `data/field` | field reports and their re-encoded photos |
 | `NCR_FIELD_PUBLIC` | off | `1` opens resident photo reports (kept unconfirmed until an inspector confirms) |
 | `NCR_FIELD_AI_MODEL` | `claude-opus-5-5` | model for the suggested level on a field photo (needs `ANTHROPIC_API_KEY`) |

@@ -120,7 +120,8 @@ LIMITER = RateLimiter()
 # run the queue, fill the disk or spend the AI budget over an afternoon.
 # Override with NCR_PUBLIC_DAILY_<KIND>="per,total".
 PUBLIC_DAILY = {"assess": (6, 30), "event": (8, 40), "ai": (15, 80), "report": (60, 600),
-                "baseline": (6, 40), "label": (400, 4000), "recovery": (200, 2000)}
+                "baseline": (6, 40), "label": (400, 4000), "recovery": (200, 2000),
+                "count": (20, 200), "visit": (2000, 20000)}
 _daily: dict[tuple[str, str, str], int] = {}
 _daily_lock = threading.Lock()
 

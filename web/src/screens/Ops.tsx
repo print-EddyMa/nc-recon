@@ -726,6 +726,12 @@ function AreaInspector({
               onReview={() => onTab("review")}
               checks={<VerdictLine key={`v-${reload}`} area={areaId} onOpen={() => onTab("checks")} />}
             />
+            {p.aoi.role !== "TEST" && (
+              <a href={`#/count/in/${areaId}`} className="flex items-center gap-2 border-b border-line py-3 text-sm font-semibold text-ink hover:underline">
+                <Icon name="chevron" className="h-3.5 w-3.5 text-ink-faint" />
+                Count the damaged homes
+              </a>
+            )}
             <Section id="respond" title="Response plan" tab={tab} onTab={onTab}>
               <Respond key={`respond-${reload}`} areaId={areaId} onFocus={onFocus} />
             </Section>

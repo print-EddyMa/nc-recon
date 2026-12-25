@@ -174,8 +174,9 @@ def _build_index_locked() -> dict[str, Any]:
             fips = d.get("fips")
             for r in d.get("buildings") or []:
                 fd, lon, lat, occ, stories, vs, vc = r[:7]
+                zone = r[7] if len(r) > 7 else None
                 add({"kind": "baseline", "county_fips": fips, "fd_id": fd, "lon": lon, "lat": lat,
-                     "occupancy": occ, "stories": stories, "value": (vs or 0) + (vc or 0)})
+                     "occupancy": occ, "stories": stories, "value": (vs or 0) + (vc or 0), "zone": zone})
     _index.update(key=key, cells=cells, n=n)
     return _index
 

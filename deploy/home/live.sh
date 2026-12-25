@@ -58,7 +58,7 @@ start)
       NCR_OPS_REGISTRY="$LIVE/data/ops_registry.yaml" NCR_OPS_OUT="$LIVE/data/output/ops" \
       NCR_OPS_CACHE="$LIVE/data/cache" NCR_JOBS_FILE="$LIVE/data/jobs.json" \
       NCR_LABELS_DIR="$LIVE/data/labels" NCR_TRUTH_DIR="$LIVE/data/truth" NCR_AUDIT_LOG="$LIVE/data/audit.log" \
-      NCR_FIELD_DIR="$LIVE/data/field" NCR_BASELINE_DIR="$LIVE/data/baseline" \
+      NCR_FIELD_DIR="$LIVE/data/field" NCR_COUNT_DIR="$LIVE/data/count" NCR_BASELINE_DIR="$LIVE/data/baseline" \
       NCR_RECOVERY_DIR="$LIVE/data/recovery" NCR_KEYS_FILE="$LIVE/data/keys.json" \
       NCR_CORPUS_DIR="$LIVE/data/corpus" \
       NCR_RAW_DIR="$REPO/pipeline/data/raw" \

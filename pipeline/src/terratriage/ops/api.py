@@ -621,6 +621,8 @@ def export_zip(area: str, request: Request, authorization: str | None = Header(d
 @router.get("/areas/{area}/ida.zip")
 def ida_zip(area: str, request: Request, authorization: str | None = Header(default=None)):
     """Initial damage assessment packet in FEMA's PDA formats (disseminate/ida.py)."""
+    from . import survey
+    from .auth import principal
     from .disseminate import ida
 
     _responder(request, authorization)  # IA rows carry street addresses
@@ -634,6 +636,8 @@ def ida_zip(area: str, request: Request, authorization: str | None = Header(defa
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(os.listdir(out["dir"])):
             z.write(os.path.join(out["dir"], f), f)
+        for f, text in survey.for_packet(area, homes=principal(authorization) is not None).items():
+            z.writestr(f, text)
     return Response(buf.getvalue(), media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="ncrecon-{area}-ida.zip"'})
 

@@ -23,6 +23,7 @@ const Help = lazy(() => import("./screens/Help"));
 const Verify = lazy(() => import("./screens/Verify"));
 const Field = lazy(() => import("./screens/Field"));
 const County = lazy(() => import("./screens/County"));
+const Count = lazy(() => import("./screens/Count"));
 const Record = lazy(() => import("./screens/Record"));
 const Check = lazy(() => import("./screens/Check"));
 const IndexPage = lazy(() => import("./screens/IndexPage"));
@@ -31,7 +32,9 @@ const Sources = lazy(() => import("./screens/Sources"));
 type Route =
   | { screen: "map"; view: HomeView }
   | { screen: "ops"; area: string; tab?: string }
-  | { screen: "new" | "field" | "verify" | "help" | "sources" | "missing" }
+  | { screen: "count"; id?: string; area?: string }
+  | { screen: "field"; join?: { id: string; crew: number } }
+  | { screen: "new" | "verify" | "help" | "sources" | "missing" }
   | { screen: "county"; fips?: string };
 
 /** Pages for the public and for owners: no operator chrome around them. */
@@ -64,7 +67,12 @@ function parseHash(): Route {
   if (m) return { screen: "map", view: { kind: "at", lat: Number(m[1]), lon: Number(m[2]), name: decode(m[3] ?? "").slice(0, 120) } };
   m = h.match(/^#\/county(?:\/(\d{5}))?$/);
   if (m) return { screen: "county", fips: m[1] };
-  for (const s of ["new", "field", "verify", "help", "sources"] as const) if (h.startsWith(`#/${s}`)) return { screen: s };
+  m = h.match(/^#\/count(?:\/([0-9a-f]{32})|\/in\/([a-z0-9_]{1,40}))?$/);
+  if (m) return { screen: "count", id: m[1], area: m[2] };
+  m = h.match(/^#\/field\/([0-9a-f]{32})\/(\d{1,2})$/);
+  if (m) return { screen: "field", join: { id: m[1], crew: Number(m[2]) } };
+  if (h.startsWith("#/field")) return { screen: "field" };
+  for (const s of ["new", "verify", "help", "sources"] as const) if (h.startsWith(`#/${s}`)) return { screen: s };
   // #/conditions was its own screen until December 2026; it is the map now
   if (/^(#\/?|#main|#\/ops\/?|#\/conditions.*)?$/.test(h)) return { screen: "map", view: { kind: "now" } };
   return { screen: "missing" };
@@ -136,7 +144,7 @@ function Console() {
   const viewKey = route.screen === "map" ? JSON.stringify(route.view) : "";
   const view = useMemo(() => (viewKey ? (JSON.parse(viewKey) as HomeView) : null), [viewKey]);
 
-  const onMap = route.screen === "map" || route.screen === "ops" || route.screen === "new";
+  const onMap = route.screen === "map" || route.screen === "ops" || route.screen === "new" || route.screen === "count";
   const tab = (href: string, label: string, on: boolean) => (
     <a
       href={href}
@@ -208,8 +216,9 @@ function Console() {
                 <Ops key={`new-${pendingAssess().n}`} areaId={null} onPickArea={openArea} />
               </ErrorBoundary>
             )}
-            {route.screen === "field" && page("Field", <Field />)}
+            {route.screen === "field" && page("Field", <Field key={route.join ? `${route.join.id}/${route.join.crew}` : "field"} join={route.join} />)}
             {route.screen === "county" && page("County", <County key={route.fips ?? "county"} startFips={route.fips} />)}
+            {route.screen === "count" && page("Count", <Count key={route.id ?? route.area ?? "count"} id={route.id} area={route.area} />)}
             {route.screen === "verify" && page("Verify", <Verify />)}
             {route.screen === "sources" && page("Sources", <Sources />)}
             {route.screen === "help" && page("Help", <Help />)}
