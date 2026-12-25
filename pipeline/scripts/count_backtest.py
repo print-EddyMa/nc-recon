@@ -36,6 +36,7 @@ SCORES = {
 }
 WAVES = (40, 20, 400)      # stops in the first wave, in each later wave, and at most
 GOOD = 0.30                # stop when the range is within 30% of the estimate
+CREEK = os.environ.get("COUNT_CREEK") == "1"
 FIRE_REPS = 15             # there are few fires, so each is drawn more often
 HOLDOUT = {"ihp:4827", "fire:Eaton"}
 DEV = {"fire:Palisades"}
@@ -79,7 +80,10 @@ def counties(limit: int, holdout: bool):
         rng = np.random.default_rng(int(d) * 100003 + int(f))
         lon = np.repeat(np.arange(len(g)), g.n) * 10.0          # neighbours = same block group
         y = np.concatenate([np.r_[np.ones(s, bool), np.zeros(n - s, bool)] for n, s in zip(g.n, g.s)])
-        yield f"ihp:{d}", f"ihp:{d}:{f}", "counties", lon, rng.random(len(y)), y
+        # the records give the block group, not the street. "creek" puts all the badly
+        # damaged homes of a block group side by side, the hardest case for stops
+        lat = np.arange(len(y)) / len(y) if CREEK else rng.random(len(y))
+        yield f"ihp:{d}", f"ihp:{d}:{f}", "counties", lon, lat, y
 
 
 def one(job):
@@ -171,6 +175,8 @@ def table(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
 
 if __name__ == "__main__":
     which = sys.argv[1] if len(sys.argv) > 1 else "dev"
+    if CREEK and which == "holdout":
+        sys.exit("the creek test is for development disasters only")
     if which == "holdout":
         path = os.path.join(OUT, "holdout.json")
         if os.path.exists(path):
