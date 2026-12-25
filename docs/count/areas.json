@@ -1,0 +1,108 @@
+[
+ {
+  "area": "swannanoa",
+  "homes": 178,
+  "truth": 64,
+  "imagery_count": 19,
+  "looks": [
+   {
+    "visited": 48,
+    "estimate": 62,
+    "low": 31,
+    "high": 117,
+    "holds_truth": 0.998,
+    "low_end_true": 0.998,
+    "median_error": 0.219
+   },
+   {
+    "visited": 68,
+    "estimate": 61,
+    "low": 38,
+    "high": 97,
+    "holds_truth": 0.992,
+    "low_end_true": 0.992,
+    "median_error": 0.156
+   },
+   {
+    "visited": 88,
+    "estimate": 61,
+    "low": 45,
+    "high": 86,
+    "holds_truth": 0.989,
+    "low_end_true": 0.995,
+    "median_error": 0.125
+   },
+   {
+    "visited": 106,
+    "estimate": 61,
+    "low": 50,
+    "high": 80,
+    "holds_truth": 0.959,
+    "low_end_true": 0.979,
+    "median_error": 0.094
+   },
+   {
+    "visited": 126,
+    "estimate": 62,
+    "low": 53,
+    "high": 75,
+    "holds_truth": 0.91,
+    "low_end_true": 0.96,
+    "median_error": 0.094
+   }
+  ]
+ },
+ {
+  "area": "altadena",
+  "homes": 1533,
+  "truth": 1121,
+  "imagery_count": 948,
+  "looks": [
+   {
+    "visited": 160,
+    "estimate": 1126,
+    "low": 959,
+    "high": 1253,
+    "holds_truth": 0.97,
+    "low_end_true": 0.993,
+    "median_error": 0.038
+   },
+   {
+    "visited": 240,
+    "estimate": 1127,
+    "low": 1001,
+    "high": 1215,
+    "holds_truth": 0.97,
+    "low_end_true": 0.995,
+    "median_error": 0.028
+   },
+   {
+    "visited": 320,
+    "estimate": 1128,
+    "low": 1021,
+    "high": 1197,
+    "holds_truth": 0.964,
+    "low_end_true": 0.989,
+    "median_error": 0.024
+   },
+   {
+    "visited": 400,
+    "estimate": 1129,
+    "low": 1038,
+    "high": 1185,
+    "holds_truth": 0.973,
+    "low_end_true": 0.993,
+    "median_error": 0.021
+   },
+   {
+    "visited": 480,
+    "estimate": 1129,
+    "low": 1054,
+    "high": 1178,
+    "holds_truth": 0.963,
+    "low_end_true": 0.99,
+    "median_error": 0.019
+   }
+  ]
+ }
+]
