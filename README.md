@@ -75,8 +75,9 @@ cd nc-recon
 ./run.sh
 ```
 
-Open <http://127.0.0.1:8000>. The first run downloads about 1 GB and took 76
-seconds on our laptop. After that it starts in seconds. On Windows, use WSL.
+Open <http://127.0.0.1:8000>. The first run downloads about 250 MB, takes
+about 1 GB of disk, and took 81 seconds on our laptop. After that it starts in
+seconds. The script is for macOS and Linux.
 
 `./run.sh --models` adds what it takes to read imagery. To put it on a server for
 a county, with sign-in, HTTPS and backups, see [DEPLOYMENT.md](docs/ops/DEPLOYMENT.md).
@@ -86,11 +87,13 @@ a county, with sign-in, HTTPS and backups, see [DEPLOYMENT.md](docs/ops/DEPLOYME
 1. Open the menu, then **Count damaged homes**.
 2. Choose **Around a place**, search a town you know, and pick **0.5 miles**. Any place in the country works.
 3. Tick **This is a drill**, choose flood or wind, and press **Draw the drill**. The true number is now sealed.
-4. Send a wave. Open crew 1's list on your phone, print the damage cards, and rate the homes from the cards.
+4. Send a wave. Open crew 1's list in another tab and the damage cards beside it, and rate the homes from the cards.
 5. Close the wave. You have a number and a range, and NC Recon tells you whether to send another wave or stop.
 6. Finish, and the sealed answer is opened. Did your range hold it?
 
-Then try the search on the map: `Boone`, `Hurricane Floyd`, or your own street.
+Then try the search on the map: `Hurricane Floyd`, `flood 2018`, or your own town. It knows federal disasters back to 1954.
+
+Your copy answers only to your own computer. To use it from phones, [put it on a server](docs/ops/DEPLOYMENT.md) or use [ncrecon.com/app](https://ncrecon.com/app/).
 
 ## Does it work?
 

@@ -1,11 +1,11 @@
 #!/bin/sh
 # Run NC Recon on this computer: ./run.sh
 #
-# The first run sets things up (about 1 GB, a few minutes). No keys, no account.
+# The first run sets things up (a 250 MB download, a minute or two). No keys, no account.
 # Everything stays on this computer, at http://127.0.0.1:8000, open to you only.
 #
 #   ./run.sh            the map, damage counts, drills and field reports
-#   ./run.sh --models   also what reading imagery needs (PyTorch; about 1 GB more)
+#   ./run.sh --models   also what reading imagery needs (PyTorch and more, a larger download)
 #   PORT=9000 ./run.sh  another port
 set -eu
 cd "$(dirname "$0")"
