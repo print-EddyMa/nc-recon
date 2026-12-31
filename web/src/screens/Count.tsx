@@ -288,6 +288,8 @@ function One({ id }: { id: string }) {
   );
 }
 
+const mins = (m: number) => (m < 1.5 ? "1 minute" : `${Math.round(m)} minutes`);
+
 function Panel({ st, onState, onReload, stale }: { st: CountState; onState: (s: CountState) => void; onReload: () => void; stale: string | null }) {
   const [busy, setBusy] = useState(false);
   const [crews, setCrews] = useState("1");
@@ -375,7 +377,7 @@ function Panel({ st, onState, onReload, stale }: { st: CountState; onState: (s: 
               </p>
               <p className="mt-1 text-[13px] text-ink-dim">
                 Crews gave {n0(st.result.right)} of {n0(st.result.rated)} cards the right level, and put {n0(st.result.side)} on the right side of the line between minor and major.
-                {st.result.minutes.close != null && ` First number after ${Math.max(1, Math.round(st.result.minutes.close))} minutes.`}
+                {st.result.minutes.close != null && ` First number after ${mins(st.result.minutes.close)}.`}
               </p>
             </div>
           )}
