@@ -165,6 +165,8 @@ class BodyLimit:
             return await self.app(scope, receive, send)
         h = {k.lower(): v for k, v in scope.get("headers") or []}
         cap = self.upload if h.get(b"content-type", b"").startswith(b"multipart/form-data") else self.other
+        if str(scope.get("path") or "").startswith("/ops/count"):   # a list of reported homes, or a file of crew results
+            cap = max(cap, 9 * 1024 * 1024)
         try:
             declared = int(h.get(b"content-length", b"0"))
         except ValueError:
@@ -220,7 +222,7 @@ def limit_for(method: str, path: str) -> tuple[str, int]:
     if _upstream(path) or (path.startswith("/ops/areas/") and (path.endswith("/opera") or (
             method == "POST" and path.endswith("/alphaearth")))):
         return "upstream", UPSTREAM_PER_MIN
-    if path.endswith((".zip", "/brief.html")):
+    if path.endswith((".zip", "/brief.html", "/list.html", "/import")):
         return "heavy", HEAVY_PER_MIN
     if path.startswith("/ops/disasters/"):   # one parquet read, sometimes one outside call
         return "lookup", LOOKUP_PER_MIN
@@ -230,7 +232,8 @@ def limit_for(method: str, path: str) -> tuple[str, int]:
         return "lookup", LOOKUP_PER_MIN
     if path in ("/ops/lookup", "/ops/owner/chip", "/ops/field/public") or path.startswith("/ops/owner/record"):
         return "lookup", LOOKUP_PER_MIN
-    if method == "POST" and path == "/ops/field/reports":
+    # results from phones: a whole county's crews can share one address
+    if method == "POST" and (path == "/ops/field/reports" or (path.startswith("/ops/count/") and path.endswith("/visits"))):
         return "field", FIELD_PER_MIN
     if method in ("POST", "PUT", "PATCH", "DELETE"):
         return "write", WRITE_PER_MIN

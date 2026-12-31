@@ -628,16 +628,18 @@ def ida_zip(area: str, request: Request, authorization: str | None = Header(defa
     _responder(request, authorization)  # IA rows carry street addresses
     _load(area)
     audit.record("ida_packet", request, area)
-    try:
-        out = ida.build(_area(area))
-    except ValueError as ex:
-        raise HTTPException(409, str(ex)) from ex
+    keyed = principal(authorization) is not None
     buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(os.listdir(out["dir"])):
-            z.write(os.path.join(out["dir"], f), f)
-        for f, text in survey.for_packet(area, homes=principal(authorization) is not None).items():
-            z.writestr(f, text)
+    with tempfile.TemporaryDirectory() as d:         # its own folder: two people asking at once must not share one
+        try:
+            ida.build(_area(area), d, survey.calls_for(area) if keyed else None)
+        except ValueError as ex:
+            raise HTTPException(409, str(ex)) from ex
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in sorted(os.listdir(d)):
+                z.write(os.path.join(d, f), f)
+            for f, text in survey.for_packet(area, homes=keyed).items():
+                z.writestr(f, text)
     return Response(buf.getvalue(), media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="ncrecon-{area}-ida.zip"'})
 

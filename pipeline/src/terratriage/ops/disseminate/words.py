@@ -87,6 +87,14 @@ FLOOD_NOTE = ("Flood and landslide damage is hard to see from above. In our one 
               "1 in 9 damage calls was right. Use these figures to choose where to look, not as a count.")
 
 
+def rates_homes(hazards: list[str] | None) -> bool:
+    """Whether a level read from imagery may be written down as a home's
+    damage level. Only wildfire has passed a test on homes the model had not
+    seen; after floods the calls were no better than chance, and wind has
+    not been tested. Everywhere else imagery only says where to look."""
+    return "wildfire" in (hazards or [])
+
+
 def flood_note(hazards: list[str] | None) -> str:
     """The measured accuracy (docs/model/FLOOD_MODEL.md), for every page that leads with a damage figure."""
     return FLOOD_NOTE if FLOOD & set(hazards or []) else ""

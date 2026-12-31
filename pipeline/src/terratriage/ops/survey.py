@@ -3,6 +3,7 @@
 One directory per count under `NCR_COUNT_DIR` (default data/count):
   plan.json    the list of homes, their prior scores, the seed and the drawn order
   log.jsonl    append only: waves opened and closed, every visit, the finish
+  answer.json  a drill only: the made-up damage of every home, sealed until the finish
 
 Everything shown is worked out again from those two files, so the number can be
 checked by anyone who has them:  python -m terratriage.ops.survey verify <export.zip>
@@ -14,12 +15,19 @@ Rules (docs/count/METHOD.md):
 * A result that arrives late (a phone with no signal) is still taken, for any
   home in a wave that was opened. The latest call on a home wins.
 * "Can't tell" counts as not reached.
+* Results loaded from another tool (crewfile.py) are kept with the id of their
+  record there, so loading the same file again adds nothing, and a record
+  corrected there is corrected here.
+* A drill uses made-up damage. Its answer is hashed into the log before the
+  first visit, stays on the server until the drill is finished, and every page
+  of a drill says so.
 * A count made without a key is marked as practice, is found only by its link,
   and never enters a FEMA packet.
 """
 from __future__ import annotations
 
 import csv
+import hashlib
 import html
 import io
 import json
@@ -27,12 +35,15 @@ import math
 import os
 import re
 import secrets
+import shutil
 import sys
 import threading
 import zipfile
 from typing import Any
 
-from . import DATA_DIR, DISCLAIMER, OPS_OUT, count
+import numpy as np
+
+from . import DATA_DIR, DISCLAIMER, OPS_OUT, count, crewfile, ratings
 from .analyze.classes import FEMA, FEMA_LABEL
 from .provenance import utc_now
 
@@ -84,12 +95,13 @@ def homes_from_area(area: str) -> tuple[list[list[Any]], str]:
             addr = {k: v.get("address") or "" for k, v in json.load(fh)["structures"].items()}
     except (OSError, ValueError, KeyError):
         addr = {}
-    out = []
+    out, seen = [], set()
     for f in fc["features"]:
         q = f["properties"]
         fl = q.get("flags") or {}
         home = fl["residential"] if "residential" in fl else str(q.get("occupancy") or "").startswith(("RES1", "RES2", "RES3"))
-        if home and not fl.get("outbuilding") and q.get("centroid"):
+        if home and not fl.get("outbuilding") and q.get("centroid") and q["ncr_id"] not in seen:
+            seen.add(q["ncr_id"])                     # the same inventory record can be in there twice
             pr = q.get("damage_probs") or {}
             out.append([q["ncr_id"], q["centroid"][0], q["centroid"][1], addr.get(q["ncr_id"]) or q.get("occupancy") or "",
                         round(float(pr.get("major") or 0) + float(pr.get("destroyed") or 0), 3)])
@@ -187,23 +199,72 @@ def preview(src: dict[str, Any]) -> dict[str, Any]:
 # store
 # --------------------------------------------------------------------------- #
 def create(name: str, src: dict[str, Any], by: str, official: bool, seed: int | None = None,
-           example: tuple[list[list[Any]], str, int] | None = None) -> dict[str, Any]:
-    """`example`: homes, a note and the true number, for a replay of a past disaster."""
+           example: tuple[list[list[Any]], str, int] | None = None, drill: str | None = None) -> dict[str, Any]:
+    """`example`: homes, a note and the true number, for a replay of a past
+    disaster. `drill`: "flood" or "wind", for a drill with made-up damage."""
+    if drill:
+        official = False                              # nothing from a drill is ever a county record
     homes, note = example[:2] if example else gather(src)
     seed = secrets.randbits(32) if seed is None else seed
     pl = count.plan([h[0] for h in homes], [h[1] for h in homes], [h[2] for h in homes], [h[4] for h in homes],
                     stops=wave_sizes(math.ceil(len(homes) / PER_STOP))[0], per_stop=PER_STOP, seed=seed)
     cid = secrets.token_hex(16)
     doc = {"id": cid, "name": re.sub(r"\s+", " ", name).strip()[:80], "created_utc": utc_now(), "by": by, "official": official, "example": bool(example),
-           "truth": example[2] if example else None,
+           "truth": example[2] if example else None, "drill": drill,
            "source": {k: v for k, v in src.items() if k != "csv"} | {"note": note}, "homes": homes, "plan": pl}
     with _lock:
         d = _dir(cid)
         os.makedirs(d)
-        with open(os.path.join(d, "plan.json"), "w", encoding="utf-8") as fh:
-            json.dump(doc, fh, separators=(",", ":"))
-        _append(cid, {"e": "drawn", "fingerprint": pl["fingerprint"], "by": by})
+        try:
+            sealed = {}
+            if drill:
+                a = json.dumps(_make_up(doc), separators=(",", ":"))
+                _whole(os.path.join(d, "answer.json"), a)
+                sealed = {"answer_sha256": hashlib.sha256(a.encode()).hexdigest()}
+            _whole(os.path.join(d, "plan.json"), json.dumps(doc, separators=(",", ":")))
+            _append(cid, {"e": "drawn", "fingerprint": pl["fingerprint"], "by": by, **sealed})
+        except OSError:                               # a full disk must not leave half a count behind
+            shutil.rmtree(d, ignore_errors=True)
+            raise
     return doc
+
+
+def _whole(path: str, text: str) -> None:
+    """All of a file or none of it, even if the power goes."""
+    tmp = path + ".part"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(text)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
+def _make_up(doc: dict[str, Any]) -> dict[str, list[str]]:
+    """Damage for a drill: home -> [level, "" or "blocked"]. Worst around two to
+    four places and thinning out with distance, as after a real flood or
+    tornado. Nobody chooses it, so nobody in the room knows it."""
+    rng = np.random.default_rng(secrets.randbits(64))
+    H = doc["homes"]
+    k = math.cos(math.radians(H[0][2]))
+    xy = np.array([[h[1] * k, h[2]] for h in H]) * 111000
+    mid = xy[rng.choice(len(H), size=int(rng.integers(2, 5)), replace=False)]
+    d = np.sqrt(((xy[:, None] - mid[None]) ** 2).sum(-1)).min(1)
+    share = rng.uniform(0.12, 0.35)                   # of homes badly damaged
+    reach = max(np.quantile(d, share), 1.0)
+    p = np.clip(0.92 * np.exp(-((d / (1.35 * reach)) ** 2)) + 0.02, 0, 1)
+    out = {}
+    for h, pi in zip(H, p):
+        if rng.random() < pi:
+            lv = "destroyed" if rng.random() < 0.35 else "major"
+        else:
+            lv = str(rng.choice(["minor", "affected", "no_damage"], p=[.45, .3, .25] if pi > .15 else [.1, .2, .7]))
+        out[h[0]] = [lv, "blocked" if rng.random() < 0.03 else ""]
+    return out
+
+
+def _answer(cid: str) -> dict[str, list[str]]:
+    with open(os.path.join(_dir(cid), "answer.json"), encoding="utf-8") as fh:
+        return json.load(fh)
 
 
 def load(cid: str) -> dict[str, Any]:
@@ -214,22 +275,51 @@ def load(cid: str) -> dict[str, Any]:
         return json.load(fh)
 
 
-def _append(cid: str, row: dict[str, Any]) -> None:
-    with open(os.path.join(_dir(cid), "log.jsonl"), "a", encoding="utf-8") as fh:
-        fh.write(json.dumps({**row, "utc": utc_now()}, separators=(",", ":")) + "\n")
+def _append(cid: str, *rows: dict[str, Any]) -> None:
+    """All the rows or none: on disk before anyone is told they were taken."""
+    p = os.path.join(_dir(cid), "log.jsonl")
+    now = utc_now()
+    data = "".join(json.dumps({**r, "utc": now}, separators=(",", ":")) + "\n" for r in rows).encode()
+    with open(p, "ab+") as fh:
+        size = fh.seek(0, os.SEEK_END)
+        if size:                                      # a line cut short when the power went
+            fh.seek(size - 1)
+            if fh.read(1) != b"\n":
+                data = b"\n" + data
+        try:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        except OSError:
+            os.truncate(p, size)
+            raise
+
+
+def _lines(text: str) -> list[dict[str, Any]]:
+    """A line cut short by a crash was never confirmed to the phone that sent
+    it, so the phone sends it again. Anything else unreadable is an error."""
+    out = []
+    for x in text.split("\n"):
+        if x.strip():
+            try:
+                out.append(json.loads(x))
+            except ValueError:
+                if x.rstrip().endswith("}"):
+                    raise
+    return out
 
 
 def _log(cid: str) -> list[dict[str, Any]]:
     try:
-        with open(os.path.join(_dir(cid), "log.jsonl"), encoding="utf-8") as fh:
-            return [json.loads(x) for x in fh if x.strip()]
+        with open(os.path.join(_dir(cid), "log.jsonl"), encoding="utf-8", errors="replace") as fh:
+            return _lines(fh.read())
     except FileNotFoundError:
         return []
 
 
 def _progress(log: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], bool]:
     """(waves, latest call per home, finished)."""
-    waves, calls, seen, done = [], {}, set(), False
+    waves, every, seen, done = [], {}, set(), False
     for r in log:
         if r["e"] == "wave":
             waves.append({"n": r["n"], "stops": r["stops"], "crews": r["crews"], "opened_utc": r["utc"], "closed_utc": None})
@@ -239,10 +329,27 @@ def _progress(log: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str
             done = True
         elif r["e"] == "visit" and r["id"] not in seen:
             seen.add(r["id"])
-            old = calls.get(r["home"])
+            every.setdefault(r["home"], []).append(r)
+        elif r["e"] == "undo":                        # the record was moved to another home in the crews' own tool
+            every[r["home"]] = [v for v in every.get(r["home"], []) if v.get("src") != r["src"]]
+    calls = {}
+    for h, v in every.items():
+        for r in v:
+            old = calls.get(h)
             if old is None or (r["at"], r["utc"]) >= (old["at"], old["utc"]):
-                calls[r["home"]] = r
+                calls[h] = r
     return waves, calls, done
+
+
+def _off_list(log: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Badly damaged homes crews recorded that the list does not have."""
+    out: dict[str, dict[str, Any]] = {}
+    for r in log:
+        if r["e"] == "off":
+            out[r["src"]] = r
+        elif r["e"] == "visit" and r.get("src"):
+            out.pop(r["src"], None)
+    return [r for r in out.values() if r["level"] in SEVERE]
 
 
 def _strata(doc: dict[str, Any], stops: list[int], calls: dict[str, dict[str, Any]], levels: tuple[str, ...]) -> list[dict[str, Any]]:
@@ -304,6 +411,7 @@ def state(cid: str, homes: bool = False) -> dict[str, Any]:
     looks = [_look(doc, w, calls) for w in closed]
     pl = doc["plan"]
     out = {"id": cid, "name": doc["name"], "official": doc["official"], "example": doc["example"], "truth": doc["truth"],
+           "drill": doc.get("drill"), "result": None, "off_list": len(_off_list(log)),
            "created_utc": doc["created_utc"], "source": doc["source"],
            "homes": pl["homes"], "stops": sum(s["stops"] for s in pl["strata"]), "fingerprint": pl["fingerprint"], "seed": pl["seed"],
            "finished": done, "waves": waves, "looks": looks, "open": bool(waves and not waves[-1]["closed_utc"]),
@@ -321,9 +429,25 @@ def state(cid: str, homes: bool = False) -> dict[str, Any]:
         st = _strata(doc, last["stops"], calls, SEVERE)
         out["strata"] = [{"name": s["name"], "homes": s["homes"], "visited": sum(x["seen"]), "found": sum(x["hit"])}
                          for s, x in zip(pl["strata"], st)]
+    if out["drill"] and done:                         # the envelope is opened
+        ans = _answer(cid)
+        out["truth"] = sum(v[0] in SEVERE for v in ans.values())
+        rated = {h: c["level"] for h, c in calls.items() if c["level"] in FEMA and not ans[h][1]}
+        out["result"] = {"rated": len(rated), "right": sum(ans[h][0] == lv for h, lv in rated.items()),
+                         "side": sum((ans[h][0] in SEVERE) == (lv in SEVERE) for h, lv in rated.items()),
+                         "minutes": _minutes(log)}
     if homes:
         out["visits"] = _visits(doc, waves, calls)
     return out
+
+
+def _minutes(log: list[dict[str, Any]]) -> dict[str, float | None]:
+    """How long a drill took, from the times in the log."""
+    from datetime import datetime
+
+    t = lambda r: datetime.fromisoformat(r["utc"].replace("Z", "+00:00"))  # noqa: E731
+    first = {e: next((t(r) for r in log if r["e"] == e), None) for e in ("drawn", "visit", "close", "finish")}
+    return {e: round((first[e] - first["drawn"]).total_seconds() / 60, 1) if first[e] else None for e in ("visit", "close", "finish")}
 
 
 def points(cid: str) -> list[list[float]]:
@@ -331,10 +455,15 @@ def points(cid: str) -> list[list[float]]:
     return [[round(h[1], 5), round(h[2], 5)] for h in load(cid)["homes"]]
 
 
+def _codes(doc: dict[str, Any], waves: list[dict[str, Any]]) -> dict[str, str]:
+    """home -> the short code on the crew lists. It never changes once a wave is out."""
+    return {h["id"]: h["code"] for s in _visits(doc, waves, {}) for h in s["homes"]}
+
+
 def _visits(doc: dict[str, Any], waves: list[dict[str, Any]], calls: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """Every stop in every opened wave, in driving order, with its homes and outcomes."""
     where = {h[0]: h for h in doc["homes"]}
-    out, before = [], [0] * len(doc["plan"]["strata"])
+    out, before, base = [], [0] * len(doc["plan"]["strata"]), 0
     for w in waves:
         stops = []
         for s, a, b in zip(doc["plan"]["strata"], before, w["stops"]):
@@ -342,11 +471,11 @@ def _visits(doc: dict[str, Any], waves: list[dict[str, Any]], calls: dict[str, d
         mid = [(sum(where[h][1] for h in g) / len(g), sum(where[h][2] for h in g) / len(g)) for _, g in stops]
         for k, i in enumerate(_route(mid)):
             out.append({"wave": w["n"], "stop": k + 1, "crew": 1 + k * w["crews"] // len(stops),
-                        "homes": [{"id": h, "lon": where[h][1], "lat": where[h][2], "what": where[h][3],
+                        "homes": [{"id": h, "code": f"R{base + k + 1}{'ABCD'[n]}", "lon": where[h][1], "lat": where[h][2], "what": where[h][3],
                                    "outcome": calls[h]["level"] if h in calls else None,
                                    "at": calls[h]["at"] if h in calls else None, "photo": bool(h in calls and calls[h].get("photo"))}
-                                  for h in stops[i][1]]})
-        before = w["stops"]
+                                  for n, h in enumerate(stops[i][1])]})
+        before, base = w["stops"], base + len(stops)
     return out
 
 
@@ -403,16 +532,71 @@ def add_visits(cid: str, rows: list[dict[str, Any]], by: str) -> int:
                 raise ValueError("that home is not on the visit list")
             if r["level"] not in OUTCOMES:
                 raise ValueError("unknown outcome")
-        now, n = utc_now(), 0
+        now, new = utc_now(), []
         for r in rows:
             if r["id"] in have:                       # a phone sent it twice
                 continue
             have.add(r["id"])
             at = min(r["at"][:19] + "Z", now)          # a phone clock that runs ahead must not win for ever
-            _append(cid, {"e": "visit", "id": r["id"], "home": r["home"], "level": r["level"], "at": at,
-                          "photo": r.get("photo"), "by": by})
-            n += 1
-    return n
+            new.append({"e": "visit", "id": r["id"], "home": r["home"], "level": r["level"], "at": at,
+                        "photo": r.get("photo"), "by": by})
+        if new:
+            _append(cid, *new)
+    return len(new)
+
+
+def load_file(cid: str, by: str, text: str, save: bool, **how: Any) -> dict[str, Any]:
+    """Results from the crews' own tool. Without `save`, only what would happen."""
+    with _lock:
+        doc = load(cid)
+        log = _log(cid)
+        waves, calls, done = _progress(log)
+        if done:
+            raise ValueError("this count is finished")
+        if not waves:
+            raise ValueError("send the first wave before loading results")
+        for v in (how.get("levels") or {}).values():
+            if v not in (*OUTCOMES, "skip"):
+                raise ValueError("unknown damage level")
+        codes = _codes(doc, waves)
+        got = crewfile.sort_out(text, crewfile.Homes(doc["homes"], codes), doc["created_utc"], trust_code=bool(doc.get("drill")), **how)
+        last: dict[str, dict[str, Any]] = {}          # what each outside record said when it was last loaded
+        times: dict[str, int] = {}
+        for r in log:
+            if r["e"] in ("visit", "undo", "off") and r.get("src"):
+                last[r["src"]] = r
+                times[r["src"]] = times.get(r["src"], 0) + 1
+        rows, new, changed, same = [], 0, 0, 0
+        for r in got["take"]:
+            was = last.get(r["src"])
+            if was and was["e"] == "visit" and (was["home"], was["level"]) == (r["home"], r["level"]):
+                same += 1
+                continue
+            if was and was["e"] == "visit" and was["home"] != r["home"]:
+                rows.append({"e": "undo", "home": was["home"], "src": r["src"], "by": by})
+            vid = hashlib.sha256(f"{cid}|{r['src']}|{times.get(r['src'], 0)}".encode()).hexdigest()[:32]
+            at = max(r["at"], was["at"]) if was and was["e"] == "visit" else r["at"]
+            rows.append({"e": "visit", "id": vid, "home": r["home"], "level": r["level"], "at": at, "photo": None, "by": by, "src": r["src"]})
+            new, changed = new + (not was), changed + bool(was)
+        for r in got["off"]:
+            was = last.get(r["src"])
+            if was and was["e"] == "visit":           # its pin was moved off the list
+                rows.append({"e": "undo", "home": was["home"], "src": r["src"], "by": by})
+            if not (was and was["e"] == "off" and was["level"] == r["level"]):
+                rows.append({"e": "off", "src": r["src"], "level": r["level"], "lon": r["lon"], "lat": r["lat"], "at": r["at"], "by": by})
+        said: dict[str, set[str]] = {}
+        for r in got["take"]:
+            if r["level"] in FEMA:
+                said.setdefault(r["home"], set()).add(r["level"])
+        out = {k: v for k, v in got.items() if k not in ("take", "off")}
+        homes = {r["home"] for r in got["take"]}
+        out |= {"new": new, "changed": changed, "same": same, "homes": len(homes), "of": len(codes),
+                "off": sum(r["level"] in SEVERE for r in got["off"]),
+                "disagree": sorted(codes[h] for h, v in said.items() if len(v) > 1), "saved": save}
+        if save and rows:
+            rows.append({"e": "file", "records": got["records"], "new": new, "changed": changed, "left_out": len(got["ask"]), "by": by})
+            _append(cid, *rows)
+    return out
 
 
 def close_wave(cid: str, by: str) -> None:
@@ -447,7 +631,7 @@ def listing() -> list[dict[str, Any]]:
     for cid in os.listdir(d) if os.path.isdir(d) else []:
         try:
             doc = load(cid)
-            if not (doc["official"] or doc["example"]):
+            if doc.get("drill") or not (doc["official"] or doc["example"]):
                 continue
             waves, calls, done = _progress(_log(cid))
             closed = [w for w in waves if w["closed_utc"]]
@@ -505,11 +689,24 @@ def sheet_html(cid: str) -> str:
             f'The true number was {st["truth"]}.</p>'
             if st["example"] else '<p class="warn"><b>Practice.</b> Made without a county key. Not a county record.</p>'
             if not st["official"] else "")
+    if st["drill"]:
+        r = st["result"]
+        held = r and st["truth"] is not None and k["low"] <= st["truth"] <= k["high"]
+        prac = '<p class="warn"><b>DRILL.</b> The damage is made up. Nothing on this page happened.</p>' + (
+            f'<h2>The sealed answer</h2><p><b>{n(st["truth"])}</b> homes on the list were destroyed or had major damage. '
+            f'{"It is inside the range." if held else "It is outside the range. That should happen now and then: at most about 1 time in 10."} '
+            f'Crews gave {n(r["right"])} of {n(r["rated"])} cards the right level, and put {n(r["side"])} on the right side of the line between minor and major. '
+            f'From drawing the list to the first number: {r["minutes"]["close"]} minutes.</p>' if r else "")
     draft = "" if st["finished"] else '<p class="warn"><b>In progress.</b> More visits may follow.</p>'
     tested = ("Lists this short were checked on parts of past disasters used to build the method. The range held the true number at least "
               "9 times in 10." if st["short"] else
               "Tested against FEMA's own home inspections and state damage surveys in 153 past disasters the method had not seen, a range "
               'made this way held the true number at least 9 times in 10, and the "at least" figure was right at least 19 times in 20.')
+    loaded = sum(bool(c.get("src")) for c in calls)
+    shots = (f"<p>{photos} of {len(severe)} badly damaged homes have a photo on file here." + (
+        f" {n(loaded)} results came from the crews' own form; photos taken with it stay there." if loaded else "") + "</p>")
+    extra = (f"<p><b>Not in the number:</b> crews also recorded {n(st['off_list'])} badly damaged {'home' if st['off_list'] == 1 else 'homes'} that "
+             "the list does not have.</p>" if st["off_list"] else "")
     asof = f"As of {st['asof']['last_result_utc'][:16].replace('T', ' ')} UTC, from {n(st['asof']['results'])} results received."
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Damage count: {e(st['name'])}</title>
@@ -526,15 +723,16 @@ code{{font-size:.8rem;word-break:break-all}} @media print{{body{{margin:0;max-wi
 <p>Best estimate <b>{n(k['estimate'])}</b>. Range <b>{n(k['low'])} to {n(k['high'])}</b>. Crews found {n(k['found'])} themselves at {n(k['visited'])} homes visited.</p>
 <p class="meta">{asof}</p>
 <h2>What this covers</h2>
-<p>{n(st['homes'])} residential buildings. {e(st['source']['note'])}. Homes that are not on that list are not counted. A building with several units is one record.</p>
+<p>{n(st['homes'])} residential buildings. {e(st['source']['note'])}. Homes that are not on that list are not counted. A building with several units is one record.</p>{extra}
 <h2>By FEMA level</h2>
 <table><thead><tr><th>Level</th><th>Found</th><th>Estimate</th><th>Range</th></tr></thead><tbody>{lv}</tbody></table>
 <p class="meta">Each level is estimated on its own, so the levels need not add up to the total. The ranges by level have not been tested on their own.</p>
 <h2>Visits</h2>
 <table><thead><tr><th>Wave</th><th>Homes visited</th><th>Not reached</th><th>Badly damaged</th><th>Range</th></tr></thead><tbody>{wv}</tbody></table>
-{unre}<p>{photos} of {len(severe)} badly damaged homes have a photo on file.</p>
+{unre}{shots}
 <h2>How the number was reached</h2>
 <p>The homes to visit were drawn at random before anyone went out, more often where damage was likely. The visits decide the number; imagery and maps only decided where to look. The range comes from exact binomial limits on what crews found, allowing for neighbouring homes being alike. {e(tested)}</p>
+<p>The range assumes crews rated the homes they visited correctly. It does not cover rating mistakes: in our simulations, rating 1 home in 5 one level too high raised the estimate by about an eighth.</p>
 <p>This supports a request for a joint preliminary damage assessment. It does not replace the list of damaged homes FEMA asks for. There is no set number of homes that guarantees a declaration.</p>
 <h2>To check it</h2>
 <p class="meta">Drawn {e(st['created_utc'])} with seed {st['seed']}. Method {count.VERSION}. Fingerprint of the drawn list:<br><code>{e(st['fingerprint'])}</code></p>
@@ -551,8 +749,11 @@ def export_zip(cid: str) -> bytes:
         z.writestr("visits.csv", visits_csv(cid))
         z.write(os.path.join(d, "plan.json"), "plan.json")
         z.write(os.path.join(d, "log.jsonl"), "log.jsonl")
+        doc = load(cid)
+        if doc.get("drill") and _progress(_log(cid))[2]:   # only once the envelope is open
+            z.write(os.path.join(d, "answer.json"), "answer.json")
         z.writestr("stated.json", json.dumps(state(cid)["asof"], indent=1))
-        z.writestr("README.txt", "Damage count made with NC Recon.\n\ncount.html   the statement; print it or save it as PDF\n"
+        z.writestr("README.txt", ("DRILL. The damage in this file is made up.\n\n" if doc.get("drill") else "") + "Damage count made with NC Recon.\n\ncount.html   the statement; print it or save it as PDF\n"
                    "visits.csv   every home on the visit list and what was found\nplan.json    the list of homes, the seed and the drawn order\n"
                    "log.jsonl    every step in the order it was recorded\nstated.json  the number on the statement\n\nTo draw the list and work out the number again:\n"
                    "  python -m terratriage.ops.survey verify <this file>\n\nContains the locations of single homes. Share with emergency "
@@ -565,7 +766,8 @@ def verify(path: str) -> list[str]:
     out every stated number again. Empty when it all agrees."""
     with zipfile.ZipFile(path) as z:
         doc = json.loads(z.read("plan.json"))
-        log = [json.loads(x) for x in z.read("log.jsonl").decode().splitlines() if x.strip()]
+        log = _lines(z.read("log.jsonl").decode("utf-8", "replace"))
+        answer = z.read("answer.json") if "answer.json" in z.namelist() else None
         shown = json.loads(z.read("stated.json"))
     H, pl, bad = doc["homes"], doc["plan"], []
     again = count.plan([h[0] for h in H], [h[1] for h in H], [h[2] for h in H], [h[4] for h in H],
@@ -574,6 +776,8 @@ def verify(path: str) -> list[str]:
         bad.append("the visit list is not the one the seed draws")
     if not log or log[0].get("fingerprint") != pl["fingerprint"]:
         bad.append("the log starts with a different list")
+    if answer is not None and (not log or hashlib.sha256(answer).hexdigest() != log[0].get("answer_sha256")):
+        bad.append("the drill's answer is not the one sealed before the first visit")
     for i, r in enumerate(log):
         if r["e"] in ("close", "finish"):             # with what was known at that moment
             waves, calls, _ = _progress(log[:i + 1])
@@ -590,6 +794,15 @@ def verify(path: str) -> list[str]:
 def for_area(area: str) -> dict[str, Any] | None:
     """The newest county count of an assessed area that has a number."""
     return next((c for c in listing() if c["area"] == area and c["look"] and not c["example"]), None)
+
+
+def calls_for(area: str) -> dict[str, dict[str, Any]]:
+    """home -> what crews found, from the newest county count of an area.
+    Names single homes: only for people who may see them."""
+    c = for_area(area)
+    if not c:
+        return {}
+    return {h: v for h, v in _progress(_log(c["id"]))[1].items() if v["level"] in FEMA}
 
 
 def for_packet(area: str, homes: bool) -> dict[str, str]:

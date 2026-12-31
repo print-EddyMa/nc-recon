@@ -7,6 +7,9 @@
   GET  /ops/count/{id}/homes         every home on the list, as points for the map
   POST /ops/count/{id}/wave          send the next wave out
   POST /ops/count/{id}/visits        what crews found (safe to send twice)
+  POST /ops/count/{id}/import        results from Survey123, CrisisTrack or a spreadsheet (CSV)
+  GET  /ops/count/{id}/list.html     the visit list on paper, one crew or all
+  GET  /ops/count/{id}/cards.html    a drill's damage cards
   POST /ops/count/{id}/close         close the wave and work out the number
   POST /ops/count/{id}/finish
   GET  /ops/count/{id}/sheet.html    the printable statement
@@ -14,17 +17,18 @@
 
 A count made with a key is a county record: only key holders can change it or
 see single homes. One made without a key (open server) is practice: whoever has
-its link can use it, and it is never listed.
+its link can use it, and it is never listed. A drill is always practice.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
-from . import audit, guard, survey
+from . import audit, crewsheet, guard, survey
 from .auth import PUBLIC, principal, require
 
 router = APIRouter(prefix="/ops/count")
@@ -46,6 +50,7 @@ class Source(BaseModel):
 class NewCount(BaseModel):
     name: str = Field(min_length=2, max_length=80)
     source: Source
+    drill: Literal["flood", "wind"] | None = None
 
 
 class Wave(BaseModel):
@@ -62,6 +67,16 @@ class Visit(BaseModel):
 
 class Visits(BaseModel):
     visits: list[Visit] = Field(min_length=1, max_length=200)
+
+
+class Import(BaseModel):
+    csv: str = Field(min_length=1, max_length=8_000_000)
+    columns: dict[str, str] | None = Field(default=None, max_length=12)
+    levels: dict[str, str] | None = Field(default=None, max_length=60)
+    event: str | None = Field(default=None, max_length=300)
+    older: bool = False
+    picks: dict[str, str] | None = Field(default=None, max_length=5000)
+    save: bool = False
 
 
 def _source(s: Source) -> dict[str, Any]:
@@ -98,6 +113,9 @@ def _run(fn, *a, **k):
         return fn(*a, **k)
     except ValueError as ex:
         raise HTTPException(409, str(ex)) from None
+    except OSError as ex:                             # nothing was half written: the phone keeps it and tries again
+        logging.getLogger("ncr").error("count store: %s", ex)
+        raise HTTPException(507, "the server could not save this; it will be tried again") from None
 
 
 @router.get("")
@@ -117,7 +135,7 @@ def create(body: NewCount, request: Request, authorization: str | None = Header(
     p = require(authorization, WORK)
     if p is PUBLIC:
         guard.public_daily(request, "count")
-    doc = _run(survey.create, body.name, _source(body.source), p.name, p is not PUBLIC)
+    doc = _run(survey.create, body.name, _source(body.source), p.name, p is not PUBLIC, drill=body.drill)
     audit.record("count_drawn", request, body.source.area, by=p.name, count=doc["id"], homes=len(doc["homes"]),
                  fingerprint=doc["plan"]["fingerprint"])
     return survey.state(doc["id"], homes=True)
@@ -152,6 +170,36 @@ def visits(cid: str, body: Visits, request: Request, authorization: str | None =
         guard.public_daily(request, "visit")
     n = _run(survey.add_visits, cid, [v.model_dump() for v in body.visits], by)
     return {"taken": n}
+
+
+@router.post("/{cid}/import")
+def load_file(cid: str, body: Import, request: Request, authorization: str | None = Header(default=None)):
+    by = _worker(cid, authorization)
+    if principal(authorization) is None and body.save:
+        guard.public_daily(request, "visit")
+    out = _run(survey.load_file, cid, by, body.csv, body.save, col=body.columns, levels=body.levels, event=body.event,
+               older=body.older, picks=body.picks)
+    if body.save:
+        audit.record("count_import", request, None, by=by, count=cid, records=out["records"], new=out["new"], changed=out["changed"])
+        out["state"] = survey.state(cid, homes=True)
+    return out
+
+
+@router.get("/{cid}/list.html")
+def crew_list(cid: str, crew: int | None = None, authorization: str | None = Header(default=None)):
+    return _homes_page(cid, authorization, crewsheet.crew_list, cid, crew)
+
+
+@router.get("/{cid}/cards.html")
+def cards(cid: str, authorization: str | None = Header(default=None)):
+    return _homes_page(cid, authorization, crewsheet.cards, cid)
+
+
+def _homes_page(cid: str, authorization: str | None, fn, *a):
+    if not _sees_homes(cid, authorization):
+        raise HTTPException(401, "sign in with your NC Recon key")
+    require(authorization, ANY)
+    return HTMLResponse(_run(fn, *a), headers={"Cache-Control": "no-store"})
 
 
 @router.post("/{cid}/close")

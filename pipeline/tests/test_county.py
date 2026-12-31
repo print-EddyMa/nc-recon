@@ -216,6 +216,9 @@ def test_field_call_replaces_remote_call_in_packet_and_losses(county, client):
     r0 = next(r for r in ia if r["ncr_id"] == IDS[0])
     assert r0["level_of_damage_assessed"] == "minor" and r0["ncr_assessment_type"] == "Field"
     assert "remote call from imagery was Destroyed" in r0["additional_narrative"]
+    ia, _, _ = fema_ia_rows(fc, rows, remote=False)              # after a flood, only what a person saw is a level
+    assert [r["level_of_damage_assessed"] for r in ia if r["ncr_id"] != IDS[0]] == [""] * (len(ia) - 1)
+    assert next(r for r in ia if r["ncr_id"] == IDS[0])["level_of_damage_assessed"] == "minor"
 
 
 def test_nearby_lists_baseline_buildings_without_an_assessment(county, client):

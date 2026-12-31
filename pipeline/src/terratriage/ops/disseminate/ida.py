@@ -143,7 +143,8 @@ def _streets(layers: dict[str, Any] | None) -> list[dict[str, Any]]:
     return sorted(out, key=lambda r: (rank[r["status"]], -r["segments"], r["street"]))
 
 
-def build(area: str, out_dir: str | None = None) -> dict[str, Any]:
+def build(area: str, out_dir: str | None = None, visits: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+    """`visits`: home -> what crews found (survey.calls_for), only for people who may see single homes."""
     fc = _load(f"{area}.geojson")
     if fc is None:
         raise FileNotFoundError(f"no assessment for {area}")
@@ -152,6 +153,13 @@ def build(area: str, out_dir: str | None = None) -> dict[str, Any]:
     from ..field import overlay
 
     overlay(area, fc["features"])
+    if visits:                                        # what crews found on the damage count's visits
+        for f_ in fc["features"]:
+            p_ = f_["properties"]
+            v = visits.get(p_["ncr_id"])
+            if v and not p_.get("field_level"):
+                p_["field_level"] = v["level"]
+                p_["field_report"] = {"by": "a crew", "utc": v["at"], "report_id": v.get("photo")}
     responder = (_load(f"{area}.responder.json") or {}).get("structures") or {}
     rsp = _load(f"{area}.response.json")
     layers = _load(f"{area}.response.layers.json")
@@ -161,7 +169,8 @@ def build(area: str, out_dir: str | None = None) -> dict[str, Any]:
     hazards = _hazards(fc, rsp)
     defaults = next((f["properties"]["fema"] for f in fc["features"] if f["properties"].get("fema")), {})
     flat = [_flat(f["properties"], responder, defaults) for f in fc["features"]]
-    ia, ia_feats, non_homes = fema_ia_rows(fc, flat)
+    remote = words.rates_homes(hazards)              # may imagery rate a home here, or only say where to look?
+    ia, ia_feats, non_homes = fema_ia_rows(fc, flat, remote)
     props = {f["properties"]["ncr_id"]: f["properties"] for f in fc["features"]}
 
     acc = (rsp or {}).get("access") or {}
@@ -191,6 +200,8 @@ def build(area: str, out_dir: str | None = None) -> dict[str, Any]:
     inacc_debris = sum(r["ncr_access"] == "inaccessible if debris blocks roads" for r in ia)
     severe_mh = sum(n for (lv, d), n in by.items() if d == "manufactured_home" and lv in ("major", "destroyed"))
     severe = lvl_total["major"] + lvl_total["destroyed"]
+    signs = sum(not props[r["ncr_id"]].get("field_level") and props[r["ncr_id"]].get("damage_level") in ("minor", "major", "destroyed") for r in ia)
+    basis = "most likely level from imagery" if remote else "seen by a person: visits and field reports"
     review = sum(r["ncr_needs_review"] == "yes" for r in ia)
     business = Counter(p.get("field_level") or p.get("damage_level") for p in props.values()
                        if str(p.get("occupancy") or "").upper().startswith(("COM", "IND", "AGR"))
@@ -214,22 +225,25 @@ def build(area: str, out_dir: str | None = None) -> dict[str, Any]:
     no_inventory = (fc["properties"].get("not_assessed") or {}).get("inventory") == "unavailable"
     summary_rows: list[list[Any]] = [["Homes assessed (residential structures)", len(ia), "count"]]
     for lv in LEVELS:
-        summary_rows.append([f"Homes {FEMA_LABEL.get(lv if lv != 'unaffected' else 'no_damage')}", lvl_total[lv],
-                             "most likely level from imagery"])
-    summary_rows.append(["Homes in the inventory but not assessed", "unknown" if no_inventory else lvl_total["not_assessed"],
+        summary_rows.append([f"Homes {FEMA_LABEL.get(lv if lv != 'unaffected' else 'no_damage')}", lvl_total[lv], basis])
+    if not remote:
+        summary_rows += [["Homes nobody has rated yet", lvl_total["not_assessed"], "unknown, not undamaged"],
+                         ["Of those, homes with damage signs in imagery", signs, "where to look first; not a count of damaged homes"]]
+    else:
+        summary_rows.append(["Homes in the inventory but not assessed", "unknown" if no_inventory else lvl_total["not_assessed"],
                          "the federal building inventory was not available for this run" if no_inventory
                          else "no footprint seen in the imagery: unknown, not undamaged"])
-    for c in ("destroyed", "major", "minor", "affected"):
+    for c in ("destroyed", "major", "minor", "affected") if remote else ():
         summary_rows.append([f"Expected homes {FEMA_LABEL[c]} (sum of probabilities)", round(expected[c]),
                              "use as the central estimate"])
     summary_rows += [
         ["Homes inaccessible (no road out, known blocks)", inacc_known if iso is not None else None,
          "FEMA definition: no route to the home" if iso is not None else "open the Respond tab and choose Rebuild first"],
         ["Homes inaccessible if debris blocks roads", inacc_debris if iso is not None else None, "possible, not confirmed"],
-        ["Manufactured homes Major or Destroyed", severe_mh, "most likely level"],
+        ["Manufactured homes Major or Destroyed", severe_mh, basis],
         ["Homes to verify first (needs review)", review, "uncertain or severe calls"],
-        ["Businesses with any damage (commercial, industrial, agricultural)", sum(business.values()),
-         "occupancy from USACE NSI"],
+        *([["Businesses with any damage (commercial, industrial, agricultural)", sum(business.values()),
+            "occupancy from USACE NSI"]] if remote else []),
         ["Non-residential structures left out of the IA rows", non_homes, ""],
         ["Imagery dates", ", ".join(map(words.dates, img_dates)) or words.dates(img_range), ""],
         ["Validation", note, ""],
@@ -239,13 +253,15 @@ def build(area: str, out_dir: str | None = None) -> dict[str, Any]:
     street_rows = [[s["street"], {"blocked": "Blocked", "debris": "Possible: debris",
                                   "bridge": "Possible: bridge not verified"}[s["status"]],
                     s["reasons"], s["highway"], s["segments"], s["lat"], s["lon"]] for s in streets]
-    sched = [[i + 1, s.get("usng_1km"), s.get("buildings"), s.get("major_or_destroyed_expected"),
-              s.get("people_in_severe_expected"), s.get("cut_off_buildings"), s.get("needs_review"),
+    sched = [[i + 1, s.get("usng_1km"), s.get("buildings"), s.get("major_or_destroyed_expected") if remote else None,
+              s.get("people_in_severe_expected") if remote else None, s.get("cut_off_buildings"), s.get("needs_review"),
               (s.get("center") or [None, None])[1], (s.get("center") or [None, None])[0]]
              for i, s in enumerate(sectors)]
     method = [
         ["Method", "Remote assessment from before and after imagery, building footprints, lidar and field "
-                   "records where available; each home's level is the most likely of FEMA's five levels."],
+                   "records where available; each home's level is the most likely of FEMA's five levels." if remote else
+                   "A home has a level only when a person has seen it. Imagery from before and after was used to choose "
+                   "where to look first."],
         ["Validation", note],
         ["Verification", "Uncertain and severe calls are flagged (ncr_needs_review = yes) for blind review "
                          "and field verification before they are relied on."],
@@ -293,7 +309,7 @@ def build(area: str, out_dir: str | None = None) -> dict[str, Any]:
                              crs="EPSG:4326").to_file(p, layer="inaccessible_roads", driver="GPKG")
         if sectors:
             gpd.GeoDataFrame([{"order": i + 1, "usng_1km": s.get("usng_1km"),
-                               "major_or_destroyed_expected": s.get("major_or_destroyed_expected"),
+                               "major_or_destroyed_expected": s.get("major_or_destroyed_expected") if remote else None,
                                "cut_off_buildings": s.get("cut_off_buildings")} for i, s in enumerate(sectors)],
                              geometry=[Point(*s["center"]) for s in sectors], crs="EPSG:4326") \
                 .to_file(p, layer="site_visit_sectors", driver="GPKG")
@@ -318,7 +334,8 @@ def build(area: str, out_dir: str | None = None) -> dict[str, Any]:
              "severe_mh": severe_mh, "review": review, "business": dict(business), "streets": streets,
              "sectors": sectors, "clusters": clusters, "by": by, "hazards": hazards, "note": note,
              "img": ", ".join(map(words.dates, img_dates)) or words.dates(img_range), "needs": (rsp or {}).get("needs") or {},
-             "impact": _load(f"{area}.impact.json") or {}, "props": props, "counted": counted}
+             "remote": remote, "signs": signs, "impact": _load(f"{area}.impact.json") or {}, "props": props, "counted": counted,
+             "mh": sum(r["choose_the_type_of_dwelling"] == "manufactured_home" for r in ia)}
     p = os.path.join(d, f"{area}_pda_narrative.html")
     with open(p, "w", encoding="utf-8") as fh:
         fh.write(narrative_html(area, run, state, generated, facts))
@@ -355,7 +372,8 @@ def narrative_html(area: str, run: dict[str, Any], state: str, generated: str, f
 
     hz = ", ".join(label(h) for h in f["hazards"]) or "not recorded"
     top = f["sectors"][:5]
-    conc = "; ".join(f"USNG {s['usng_1km']}: about {round(s['major_or_destroyed_expected'])} of {_n(s['buildings'], 'building')} "
+    conc = ("Imagery showed the most damage signs near USNG " + ", ".join(s["usng_1km"] for s in top) + ". " + ASK_LOCAL if top else ASK_LOCAL) \
+        if not f["remote"] else "; ".join(f"USNG {s['usng_1km']}: about {round(s['major_or_destroyed_expected'])} of {_n(s['buildings'], 'building')} "
                      "expected Major or Destroyed" for s in top) or "Not ranked yet."
     remote = ("If every bridge in the area were out, these groups would have no road out: "
               + "; ".join(f"{_n(c['buildings'], 'building')} near USNG {c['usng']}" for c in f["clusters"][:5])
@@ -388,14 +406,22 @@ def narrative_html(area: str, run: dict[str, Any], state: str, generated: str, f
                " Employer names are not in the data." if bus else "No damaged commercial structures detected.")
     disp = (f.get("needs") or {}).get("people_displaced_expected")
     disp_txt = (f"About {disp} people expected displaced (homes Major or Destroyed, occupants from USACE NSI). "
-                "Where they are staying: " + ASK_LOCAL) if disp is not None else ASK_LOCAL
+                "Where they are staying: " + ASK_LOCAL) if disp is not None and f["remote"] else ASK_LOCAL
     svi = [t.get("svi_percentile") for t in (f["impact"].get("tracts") or []) if t.get("svi_percentile") is not None]
     spec_txt = (f"CDC Social Vulnerability Index percentile for the affected tracts: {', '.join(f'{round(100 * v)}%' for v in svi[:6])} "
                 "(higher is more vulnerable). " + ASK_LOCAL) if svi else ASK_LOCAL
     trend = (f"{hz}. Of {f['homes']} homes, {lvl['destroyed']} Destroyed, {lvl['major']} Major, {lvl['minor']} Minor, "
              f"{lvl['affected']} Affected, {lvl['unaffected']} without visible damage and {lvl['not_assessed']} not "
              "assessed (most likely level from imagery).")
-    if flood:
+    if not f["remote"]:
+        seen = f["homes"] - lvl["not_assessed"]
+        trend = (f"{hz}. People have rated {seen} of {f['homes']} homes: {lvl['destroyed']} Destroyed, {lvl['major']} Major, {lvl['minor']} "
+                 f"Minor, {lvl['affected']} Affected, {lvl['unaffected']} without damage. Imagery shows damage signs at {f['signs']} of the "
+                 "homes nobody has rated; that is where to look first, not a count." + (f" {f['counted']}" if f["counted"] else ""))
+        bus_txt = ASK_LOCAL
+        if not seen:
+            mh_txt = f"{f['mh']} manufactured homes in the inventory. " + ASK_LOCAL if f["mh"] else mh_txt
+    elif flood:
         trend += (" Interior flood damage does not show from above, so homes between Minor and Major are candidates "
                   "for a field check.")
     items = [
@@ -423,8 +449,11 @@ def narrative_html(area: str, run: dict[str, Any], state: str, generated: str, f
     ]
     rows = "".join(f'<tr><th scope="row">{i}</th><td><b>{_e(q)}</b><p class="{"ask" if a == ASK_LOCAL else ""}">'
                    f"{_e(a)}</p></td></tr>" for i, (q, a) in enumerate(items, start=1))
-    counts = "".join(f"<tr><td>{_e(FEMA_LABEL[c])}</td><td>{lvl[c]}</td><td>{round(f['expected'].get(c, 0))}</td></tr>"
+    counts = "".join(f"<tr><td>{_e(FEMA_LABEL[c])}</td><td>{lvl[c]}</td>" + (f"<td>{round(f['expected'].get(c, 0))}</td>" if f["remote"] else "") + "</tr>"
                      for c in ("destroyed", "major", "minor", "affected"))
+    heads = "<th>Homes at this most likely level</th><th>Expected homes</th>" if f["remote"] else "<th>Homes rated by a person</th>"
+    how = ("NC Recon's remote calls from imagery" if f["remote"] else
+           f"Homes are rated by people. Imagery showed damage signs at {f['signs']} homes nobody has rated yet; it chooses where to look and rates nothing here")
     inacc_line = (f"{f['inacc_known']} homes have no road out with known blocks; {f['inacc_debris']} more would be "
                   "cut off if debris also blocks roads." if f["iso_computed"] else
                   "Not computed yet. Open the area's Respond tab, choose Rebuild, then download this packet again.")
@@ -434,8 +463,8 @@ def narrative_html(area: str, run: dict[str, Any], state: str, generated: str, f
     if unnamed:
         street_li += f"<li>{_e(_n(unnamed, 'unnamed driveway or service road', 'unnamed driveways or service roads'))}, listed in the spreadsheet</li>"
     street_li = street_li or "<li>None confirmed. Possible blocks (debris, unverified bridges) are in the spreadsheet.</li>"
-    sched_li = "".join(f"<li>USNG {_e(s['usng_1km'])}: {round(s['major_or_destroyed_expected'])} expected Major or "
-                       f"Destroyed, {s['cut_off_buildings']} cut off, {s['needs_review']} to verify</li>"
+    sched_li = "".join(f"<li>USNG {_e(s['usng_1km'])}: " + (f"{round(s['major_or_destroyed_expected'])} expected Major or Destroyed, " if f["remote"] else "")
+                       + f"{s['cut_off_buildings']} cut off, {s['needs_review']} to verify</li>"
                        for s in f["sectors"]) or "<li>Open the area's Respond tab, choose Rebuild, then download this packet again.</li>"
     counted = f"<h2>Number of homes</h2>\n<p><b>{_e(f['counted'])}</b></p>\n" if f.get("counted") else ""
     title = f"Initial damage assessment: {(aoi.get('id') or area).replace('_', ' ').title()}"
@@ -455,8 +484,8 @@ th[scope=row]{{width:2.2rem;color:#5b544a;font-weight:500}} td p{{margin:.2rem 0
 
 {counted}
 <h2>Joint PDA plan of action: Individual Assistance items</h2>
-<p><b>Methodology for validating degree of damage.</b> NC Recon's remote calls from imagery, with {f['review']} homes flagged to verify first. Validate the flagged homes and a sample of the rest door to door or by windshield survey, highest sectors first.</p>
-<table><thead><tr><th>Level</th><th>Homes at this most likely level</th><th>Expected homes</th></tr></thead><tbody>{counts}</tbody></table>
+<p><b>Methodology for validating degree of damage.</b> {how}, with {f['review']} homes flagged to verify first. Validate the flagged homes and a sample of the rest door to door or by windshield survey, highest sectors first.</p>
+<table><thead><tr><th>Level</th>{heads}</tr></thead><tbody>{counts}</tbody></table>
 <p><b>Homes inaccessible.</b> {_e(inacc_line)}</p>
 <p><b>Roads with a mapped landslide or reported closure.</b> Homes on them may still have another route; only homes with no route out count as inaccessible above. Possible blocks (debris, unverified bridges) are in the spreadsheet.</p><ul>{street_li}</ul>
 <p><b>Streets that have lost utility services:</b> {ASK_LOCAL}</p>

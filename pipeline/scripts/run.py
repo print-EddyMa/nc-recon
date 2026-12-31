@@ -380,31 +380,63 @@ def cmd_ops_ida(a):
         print(f"{k}: {v}")
 
 
+def _backup_items():
+    """(where it lives, name in the archive), honouring the same settings the server uses."""
+    env = os.environ.get
+    return [(env("NCR_LABELS_DIR") or "data/labels", "labels"), (env("NCR_OPS_REGISTRY") or "data/ops_registry.yaml", "ops_registry.yaml"),
+            (env("NCR_AUDIT_LOG") or "data/audit.log", "audit.log"),
+            (env("NCR_OWNER_REVOKED") or "data/owner_revoked.json", "owner_revoked.json"),
+            (env("NCR_OPS_OUT") or "data/output/ops", "output_ops"),
+            (env("NCR_RUNS_DIR") or "runs", "runs"),
+            (env("NCR_CALIBRATION_DIR") or "config/calibration", "calibration"),
+            # county system: damage counts, field reports and photos, recovery ledgers, Verify judgments, key hashes
+            (env("NCR_COUNT_DIR") or "data/count", "count"),
+            (env("NCR_FIELD_DIR") or "data/field", "field"),
+            (env("NCR_RECOVERY_DIR") or "data/recovery", "recovery"),
+            (env("NCR_TRUTH_DIR") or "data/truth", "truth"),
+            (env("NCR_KEYS_FILE") or "data/keys.json", "keys.json")]
+
+
+def cmd_ops_restore(a):
+    """Put a backup back where the server looks for it. Never writes over anything:
+    whatever is already there has to be moved away first."""
+    import tarfile
+
+    where = {arc: (rel if os.path.isabs(rel) else os.path.join(ROOT, rel)) for rel, arc in _backup_items()}
+    with tarfile.open(a.archive, "r:gz") as tar:
+        names = {m.name.split("/", 1)[0] for m in tar.getmembers()}
+        busy = [where[n] for n in names if n in where and (os.path.isfile(where[n]) or (os.path.isdir(where[n]) and os.listdir(where[n])))]
+        if busy:
+            sys.exit("[restore] nothing was changed; move these away first:\n  " + "\n  ".join(sorted(busy)))
+        for m in tar.getmembers():
+            top, _, rest = m.name.partition("/")
+            if top not in where:
+                continue
+            base = where[top]
+            m.name = os.path.join(os.path.basename(base), rest) if rest else os.path.basename(base)
+            os.makedirs(os.path.dirname(base), exist_ok=True)
+            tar.extract(m, os.path.dirname(base), filter="data")
+    print(f"[restore] {len(names & set(where))} item(s) from {a.archive}")
+
+
 def cmd_ops_backup(a):
     """Archive what cannot be re-derived: truth labels, the ops registry,
-    assessment outputs + run manifests, field reports, recovery ledgers, keys. Imagery and caches are re-fetchable."""
+    assessment outputs + run manifests, damage counts, field reports, recovery
+    ledgers, keys. Imagery and caches are re-fetchable."""
     import tarfile
     import time as _t
 
     out = a.out or os.path.join(ROOT, "data", f"ncrecon-backup-{_t.strftime('%Y%m%dT%H%M%SZ', _t.gmtime())}.tar.gz")
-    items = [("data/labels", "labels"), ("data/ops_registry.yaml", "ops_registry.yaml"),
-             ("data/audit.log", "audit.log"),
-             (os.environ.get("NCR_OWNER_REVOKED") or "data/owner_revoked.json", "owner_revoked.json"),
-             ("data/output/ops", "output_ops"),
-             (os.environ.get("NCR_RUNS_DIR") or "runs", "runs"),
-             (os.environ.get("NCR_CALIBRATION_DIR") or "config/calibration", "calibration"),
-             # county system: field reports and photos, recovery ledgers, Verify judgments, key hashes
-             (os.environ.get("NCR_FIELD_DIR") or "data/field", "field"),
-             (os.environ.get("NCR_RECOVERY_DIR") or "data/recovery", "recovery"),
-             (os.environ.get("NCR_TRUTH_DIR") or "data/truth", "truth"),
-             (os.environ.get("NCR_KEYS_FILE") or "data/keys.json", "keys.json")]
     n = 0
-    with tarfile.open(out, "w:gz") as tar:
-        for rel, arc in items:
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with tarfile.open(out + ".part", "w:gz") as tar:
+        for rel, arc in _backup_items():
             p = rel if os.path.isabs(rel) else os.path.join(ROOT, rel)
             if os.path.exists(p):
                 tar.add(p, arcname=arc)
                 n += 1
+    os.chmod(out + ".part", 0o600)                   # photos and addresses of single homes
+    os.replace(out + ".part", out)
     print(f"[backup] {n} item(s) -> {out}")
 
 
@@ -592,6 +624,9 @@ def main():
     obk = sub.add_parser("ops-backup", help="ops mode: archive labels, registry, outputs")
     obk.add_argument("--out", default=None)
     obk.set_defaults(fn=cmd_ops_backup)
+    ors = sub.add_parser("ops-restore", help="ops mode: put a backup back (never writes over existing data)")
+    ors.add_argument("archive")
+    ors.set_defaults(fn=cmd_ops_restore)
     sub.add_parser("ops-eval", help="ops mode: accuracy report from data/labels").set_defaults(fn=cmd_ops_eval)
     sub.add_parser("ops-calibrate", help="ops mode: fit temperature + conformal on TUNE labels").set_defaults(fn=cmd_ops_calibrate)
 
