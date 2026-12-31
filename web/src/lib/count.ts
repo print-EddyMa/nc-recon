@@ -263,11 +263,12 @@ export const sendProblem = () => why;
 export async function sendVisits(): Promise<void> {
   if (sending || !navigator.onLine) return;
   sending = true;
+  let size = 100;
   try {
     for (;;) {
       const all = waiting().filter((w) => !w.error);
       if (!all.length) return;
-      const batch = all.filter((w) => w.count === all[0].count).slice(0, 100);
+      const batch = all.filter((w) => w.count === all[0].count).slice(0, size);
       const ids = new Set(batch.map((b) => b.id));
       try {
         await ask(`/${batch[0].count}/visits`, {
@@ -280,7 +281,8 @@ export async function sendVisits(): Promise<void> {
         // No signal, no key or a busy server: say so, and try again later.
         why = e instanceof Refused ? e.message : null;
         if (e instanceof Refused && [400, 404, 409, 422].includes(e.status))
-          write(OUT, waiting().map((w) => (ids.has(w.id) ? { ...w, error: e.message } : w)));
+          if (batch.length > 1) size = 1; // one bad result must not hold back the good ones sent with it
+          else write(OUT, waiting().map((w) => (ids.has(w.id) ? { ...w, error: e.message } : w)));
         else return;
       }
     }

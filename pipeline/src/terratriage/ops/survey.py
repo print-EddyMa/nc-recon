@@ -723,7 +723,7 @@ code{{font-size:.8rem;word-break:break-all}} @media print{{body{{margin:0;max-wi
 <p>Best estimate <b>{n(k['estimate'])}</b>. Range <b>{n(k['low'])} to {n(k['high'])}</b>. Crews found {n(k['found'])} themselves at {n(k['visited'])} homes visited.</p>
 <p class="meta">{asof}</p>
 <h2>What this covers</h2>
-<p>{n(st['homes'])} residential buildings. {e(st['source']['note'])}. Homes that are not on that list are not counted. A building with several units is one record.</p>{extra}
+<p>{n(st['homes'])} residential buildings. {e(st['source']['note'])}. Homes that are not on that list are not counted, and the range does not cover them. A building with several units is one record.</p>{extra}
 <h2>By FEMA level</h2>
 <table><thead><tr><th>Level</th><th>Found</th><th>Estimate</th><th>Range</th></tr></thead><tbody>{lv}</tbody></table>
 <p class="meta">Each level is estimated on its own, so the levels need not add up to the total. The ranges by level have not been tested on their own.</p>
@@ -732,7 +732,7 @@ code{{font-size:.8rem;word-break:break-all}} @media print{{body{{margin:0;max-wi
 {unre}{shots}
 <h2>How the number was reached</h2>
 <p>The homes to visit were drawn at random before anyone went out, more often where damage was likely. The visits decide the number; imagery and maps only decided where to look. The range comes from exact binomial limits on what crews found, allowing for neighbouring homes being alike. {e(tested)}</p>
-<p>The range assumes crews rated the homes they visited correctly. It does not cover rating mistakes: in our simulations, rating 1 home in 5 one level too high raised the estimate by about an eighth.</p>
+<p>The range assumes crews rated the homes they visited correctly. It does not cover rating mistakes: in our simulations, rating 1 home in 5 one level too high raised the estimate by about a tenth, and the range held the true number less often.</p>
 <p>This supports a request for a joint preliminary damage assessment. It does not replace the list of damaged homes FEMA asks for. There is no set number of homes that guarantees a declaration.</p>
 <h2>To check it</h2>
 <p class="meta">Drawn {e(st['created_utc'])} with seed {st['seed']}. Method {count.VERSION}. Fingerprint of the drawn list:<br><code>{e(st['fingerprint'])}</code></p>

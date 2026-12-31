@@ -92,7 +92,9 @@ export default function Help() {
 
           <Section id="numbers" title="Numbers you can report">
             <ul className="list-disc space-y-1.5 pl-5">
-              <li>Report the expected count with its range and the as-of time.</li>
+              <li>Report a count from visits: the "at least" number, the range, and the time of the last result.</li>
+              <li>After a flood or wind, imagery only says where to look first. It gives no level and no total.</li>
+              <li>After a wildfire, the imagery total is an estimate until crews have been.</li>
               <li>Do not count coloured buildings on the map. Uncertain ones would be counted as sure.</li>
               <li>The need ranking says where to look first. It does not decide who is eligible.</li>
             </ul>
@@ -100,6 +102,7 @@ export default function Help() {
 
           <Section id="field" title="Field reports">
             <ul className="list-disc space-y-1.5 pl-5">
+              <li>Open a visit list once with signal and it stays on the phone, with its map, even with no signal at all.</li>
               <li>Reports wait on the phone until there is signal, and are never filed twice.</li>
               <li>A report filed with a county key replaces the imagery call in every count.</li>
               <li>A report filed without a key waits until the county confirms it.</li>
@@ -108,9 +111,9 @@ export default function Help() {
 
           <Section id="limits" title="What it cannot see">
             <ul className="list-disc space-y-1.5 pl-5">
-              <li>Water damage inside a building whose roof is intact. After a flood, treat "No damage" as "not visible from above".</li>
+              <li>Water damage inside a building whose roof is intact. After a flood, "No damage signs" does not mean no damage.</li>
               <li>Roofs under trees, cloud, haze or shadow.</li>
-              <li>Homes newer than the building outlines.</li>
+              <li>Homes missing from the building list. A count is only about the homes on its list, so add the ones crews find.</li>
               <li>Anywhere not photographed after the event.</li>
             </ul>
           </Section>

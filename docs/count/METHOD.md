@@ -109,6 +109,13 @@ The true number was 64.
 
 - **Rare damage.** Where under 3% of homes are badly damaged the range stays wide or
   takes many hundreds of visits. Count a smaller place or a list of reported homes.
+- **Homes missing from the list.** The range is about the homes on the list and
+  nothing else. In Swannanoa, rescue teams marked 93 homes Major or Destroyed inside
+  the assessed area. 78 are on the list the count is drawn from, 7 are there but not
+  as homes, and 8 are not there at all. That is one place, measured with
+  `pipeline/scripts/list_gaps.py`, so do not read 16% as a general rate. Crews can
+  report homes that are not on the list, and those are shown beside the number, never
+  inside it.
 - **Homes nobody can reach.** With 10% out of reach, the range in counties went from
   26% either side of the truth to 44%. In fires, from 23% to 27%. That is real
   uncertainty, and the app shows it.
@@ -125,8 +132,27 @@ The true number was 64.
 - **Not tested on their own:** the ranges for each FEMA level, and flood zone as a
   prior. A poor prior makes the range wider. It does not bias the number.
 - **The visits themselves are trusted.** The method cannot see a crew that rates
-  homes too high or too low, or that skips homes. The log keeps who recorded what.
+  homes too high or too low. In 200 simulated counts per line, rating one home in five
+  one level too high put the estimate 11% too high, and the range held the truth 89%
+  of the time instead of 96.5% ([mess.txt](mess.txt), development areas, made-up
+  damage). The log keeps who recorded what.
+- **Records loaded from another form.** Records without our home code are matched by
+  their pin. With pins 20 to 35 m off, 2 to 5% landed on the house next door and the
+  estimate came out 14 to 18% high, inside its range. About one record in five is left
+  for a person to place. Typed codes avoid this.
+- **Drills are practice.** The sealed answer in a drill is made-up damage on real
+  homes. It tests the crews and the workflow, not the imagery.
 - **Never yet used in a live disaster.**
+
+## When things break
+
+- **No signal, or the server is down.** A crew's list and its map stay on the phone,
+  the page opens without a connection, and results wait and send themselves. Tested
+  by stopping the server, reloading the page, rating homes and starting it again.
+- **The server dies while crews are sending.** `pipeline/scripts/count_stress.py`
+  sends results from many crews at one internet address and kills the server without
+  warning. 10 crews with two kills and 20 crews with one: 160 homes each time, none
+  lost, none changed, none recorded twice. The server was back in 1.2 seconds.
 
 ## Checking a count
 
