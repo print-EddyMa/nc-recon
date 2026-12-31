@@ -114,8 +114,8 @@ export default function Check() {
               {ans.answer === "banded" && (
                 <>
                   <div className="mt-5 grid gap-5 sm:grid-cols-2">
-                    <Meter label="Badly damaged or destroyed" band={ans.severe_band} />
-                    <Meter label="Any visible damage" band={ans.any_damage_band} />
+                    {ans.severe_band && <Meter label="Badly damaged or destroyed" band={ans.severe_band} />}
+                    <Meter label={ans.severe_band ? "Any visible damage" : "Damage signs from above"} band={ans.any_damage_band} />
                   </div>
                   {ans.note && <p className="mt-4 text-sm text-ink-dim">{ans.note}</p>}
                   <p className="mt-3 text-xs text-ink-faint">

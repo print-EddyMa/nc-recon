@@ -12,18 +12,20 @@ import {
   saveList,
   sendProblem,
   useWaiting,
+  uuid,
   type CrewList,
   type Outcome,
   type VisitHome,
   type VisitStop,
 } from "../../lib/count";
 import { queueReport, shrinkPhoto } from "../../lib/county";
-import { Button, Icon, Spinner } from "../ui/kit";
+import { useKept } from "../../lib/keep";
+import { LEVEL_GUIDE } from "../../lib/levels";
+import { FEMA_LABEL } from "../../lib/ops";
+import { Button, Disclosure, Icon, Spinner } from "../ui/kit";
 import { CountMap } from "./CountMap";
 
 const CHOICES: Outcome[] = ["no_damage", "affected", "minor", "major", "destroyed", "unreached", "cannot_tell"];
-const uuid = () =>
-  crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
 const KIND: [string, string][] = [
   ["RES1", "House"],
   ["RES2", "Manufactured home"],
@@ -131,7 +133,7 @@ export function Visits({ join, canRate, onLeave }: { join?: { id: string; crew: 
         </button>
       </div>
       <p className="text-[13px] text-ink-dim">
-        {!st.official && "Practice. "}
+        {st.drill ? "Drill, made-up damage. " : !st.official && "Practice. "}
         {again && `Homes nobody could rate yet: ${homes.length - done} left`}
         {!again && st.waves.length > 0 && `Wave ${st.waves.length}${st.waves[st.waves.length - 1].crews > 1 ? `, crew ${crew}` : ""}. `}
         {!again && (
@@ -163,6 +165,7 @@ export function Visits({ join, canRate, onLeave }: { join?: { id: string; crew: 
 }
 
 function Stops({ list, stops, again, canRate, onMark }: { list: CrewList; stops: VisitStop[]; again: boolean; canRate: boolean; onMark: (home: string, o: Outcome) => void }) {
+  const kept = useKept(useMemo(() => stops.flatMap((s) => s.homes), [stops]));
   const [tried, setTried] = useState<Set<string>>(() => new Set()); // gone back to, and still not reached
   const open = (h: VisitHome) => (again ? !rated(h.outcome) && !tried.has(h.id) : !h.outcome);
   const undone = (s: VisitStop) => s.homes.some(open);
@@ -253,6 +256,7 @@ function Stops({ list, stops, again, canRate, onMark }: { list: CrewList; stops:
               onClick={() => setHomeId(h.id)}
             >
               <span className="tnum w-4 font-mono text-ink-dim">{i + 1}</span>
+              <span className="tnum font-semibold text-ink">{h.code}</span>
               <span className="min-w-0 flex-1 truncate text-ink">{describe(h)}</span>
               {h.outcome ? (
                 <span className="inline-flex items-center gap-1.5 text-ink">
@@ -274,7 +278,9 @@ function Stops({ list, stops, again, canRate, onMark }: { list: CrewList; stops:
       >
         Directions to this stop
       </a>
-      <p className="mt-2 text-[13px] text-ink-dim">Going where there is no signal? Keep this page open. Results stay on this phone and send themselves later.</p>
+      <p className="mt-2 text-[13px] text-ink-dim">{kept
+          ? "This list is on your phone. It opens without signal, even after the page is closed. Results send themselves later."
+          : "Going where there is no signal? Keep this page open. Results stay on this phone and send themselves later."}</p>
     </>
   );
 }
@@ -321,7 +327,7 @@ function Rate({ n, home, photos, onSave }: { n: number; home: VisitHome; photos:
   return (
     <div className="mt-4">
       <p className="text-sm font-semibold text-ink">
-        Home {n}, {describe(home)}{home.outcome && <span className="font-normal text-ink-dim">. Now: {OUTCOME_LABEL[home.outcome]}</span>}
+        Home {n} ({home.code}), {describe(home)}{home.outcome && <span className="font-normal text-ink-dim">. Now: {OUTCOME_LABEL[home.outcome]}</span>}
       </p>
       <div className="mt-2 grid grid-cols-2 gap-2">
         {CHOICES.map((o) => (
@@ -336,6 +342,36 @@ function Rate({ n, home, photos, onSave }: { n: number; home: VisitHome; photos:
           </button>
         ))}
       </div>
+      <div className="mt-2">
+        <Disclosure title="Which level?">
+          <LevelGuide mobile={/^RES2/.test(home.what)} />
+        </Disclosure>
+      </div>
+    </div>
+  );
+}
+
+/** FEMA's own line between the levels; manufactured homes have a different one. */
+function LevelGuide({ mobile }: { mobile: boolean }) {
+  const [mh, setMh] = useState(mobile);
+  return (
+    <div className="text-[13px]">
+      <label className="flex items-center gap-2 text-ink">
+        <input type="checkbox" className="h-4 w-4" checked={mh} onChange={(e) => setMh(e.target.checked)} />
+        Manufactured home
+      </label>
+      <dl className="mt-2 space-y-2">
+        {LEVEL_GUIDE.map(([c, house, manufactured]) => (
+          <div key={c}>
+            <dt className="flex items-center gap-1.5 font-semibold text-ink">
+              <Chip o={c} />
+              {FEMA_LABEL[c]}
+            </dt>
+            <dd className="text-ink-dim">{mh ? manufactured : house}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-2 text-xs text-ink-faint">FEMA Preliminary Damage Assessment Guide, July 2025</p>
     </div>
   );
 }

@@ -59,7 +59,7 @@ def _load(name: str) -> Any:
 
 
 def _hazards(fc: dict[str, Any], rsp: dict[str, Any] | None) -> list[str]:
-    hz = list(((rsp or {}).get("summary") or {}).get("hazards") or [])
+    hz = list(((rsp or {}).get("summary") or {}).get("hazards") or (fc.get("properties") or {}).get("hazards") or [])
     if hz:
         return hz
     eid = ((fc.get("properties") or {}).get("event") or {}).get("id")

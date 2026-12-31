@@ -128,7 +128,15 @@ def _gather(area: str, out_dir: str | None = None) -> tuple[list[dict], dict[str
     L.add("not_assessed", "Structures not assessed (no footprint in any source)", na_total, gj, "structures")
     if na.get("residential") is not None:
         L.add("not_assessed_res", "Homes among the structures not assessed", int(na["residential"]), gj, "homes")
-    ec = P.get("expected_counts") or {}
+    from .disseminate import words
+    from .disseminate.ida import _hazards
+
+    remote = words.rates_homes(_hazards(fc, None))   # may imagery give levels here, or only say where to look?
+    if not remote:
+        L.add("signs", "Structures with damage signs in imagery (where to look first, not a count of damage)",
+              sum(int((P.get("counts") or {}).get(c) or 0) for c in words.SIGNS), gj, "structures")
+        L.add("no_levels", "Damage levels", words.LOOK_FIRST, gj)
+    ec = (P.get("expected_counts") or {}) if remote else {}
     rng = P.get("expected_counts_80pct") or {}
     for c in reversed(FEMA):
         if c in ec:
@@ -172,7 +180,7 @@ def _gather(area: str, out_dir: str | None = None) -> tuple[list[dict], dict[str
     imp = _same_run(_read(os.path.join(out, ij)), ij, "impact")
     if imp:
         d = imp.get("expected_displaced") or {}
-        if d.get("median") is not None:
+        if remote and d.get("median") is not None:
             L.add("displaced", "People who may be displaced from assessed homes", round(d["median"]), ij,
                   "people, with 10th to 90th percentile",
                   [round(d["p10"]), round(d["p90"])] if d.get("p10") is not None else None)
@@ -233,6 +241,9 @@ def _gather(area: str, out_dir: str | None = None) -> tuple[list[dict], dict[str
         for sec in secs:
             p = sec.get("priority")
             loc = sec.get("usng_1km")
+            if not remote:
+                L.add(f"sec{p}_at", f"Search sector {p}, by damage signs in imagery", loc, rj, locator=loc)
+                continue
             L.add(f"sec{p}_sev", f"Priority sector {p}: expected Major or Destroyed",
                   _r1(sec.get("major_or_destroyed_expected")), rj, "structures", locator=loc)
             L.add(f"sec{p}_ppl", f"Priority sector {p}: people in buildings likely Major or Destroyed",
@@ -372,17 +383,23 @@ def _write_rules(K: dict[str, dict], meta: dict) -> list[dict]:
                       "so nothing was assessed. If buildings are known to be here, the inventories are incomplete.",
                       "evidence": ids("area", "n_structures")})
     else:
-        items.append({"kind": "headline", "text": f"{where}: about {_n(v('severe'))} of {_n(v('assessed'))} assessed "
-                      f"structures are likely Major or Destroyed{rng('severe')}.",
-                      "evidence": ids("area", "severe", "assessed")})
-        parts = [f"{FEMA_LABEL[c]} {_n(v(f'exp_{c}'))}" + (rng(f"exp_{c}") if c in ("destroyed", "major") else "")
-                 for c in reversed(FEMA) if f"exp_{c}" in K]
-        text = "Expected structures by FEMA level: " + ", ".join(parts) + "."
-        keys = [f"exp_{c}" for c in reversed(FEMA)]
-        if "displaced" in K:
-            text += f" About {_n(v('displaced'))} people may be displaced from assessed homes{rng('displaced')}."
-            keys.append("displaced")
-        items.append({"kind": "damage", "text": text, "evidence": ids(*keys)})
+        if "signs" in K:
+            items += [{"kind": "headline", "text": f"{where}: imagery shows damage signs at {_n(v('signs'))} of "
+                       f"{_n(v('assessed'))} structures it could read. That says where to look first. It is not a count of damage.",
+                       "evidence": ids("area", "signs", "assessed")},
+                      {"kind": "damage", "text": str(v("no_levels")), "evidence": ids("no_levels")}]
+        else:
+            items.append({"kind": "headline", "text": f"{where}: about {_n(v('severe'))} of {_n(v('assessed'))} assessed "
+                          f"structures are likely Major or Destroyed{rng('severe')}.",
+                          "evidence": ids("area", "severe", "assessed")})
+            parts = [f"{FEMA_LABEL[c]} {_n(v(f'exp_{c}'))}" + (rng(f"exp_{c}") if c in ("destroyed", "major") else "")
+                     for c in reversed(FEMA) if f"exp_{c}" in K]
+            text = "Expected structures by FEMA level: " + ", ".join(parts) + "."
+            keys = [f"exp_{c}" for c in reversed(FEMA)]
+            if "displaced" in K:
+                text += f" About {_n(v('displaced'))} people may be displaced from assessed homes{rng('displaced')}."
+                keys.append("displaced")
+            items.append({"kind": "damage", "text": text, "evidence": ids(*keys)})
 
     if "roads_blocked" in K or "cut_plus_debris_b" in K:
         bits, keys = [], []
@@ -415,7 +432,16 @@ def _write_rules(K: dict[str, dict], meta: dict) -> list[dict]:
         items.append({"kind": "access", "text": "Road access, lifelines and landing zones have not been worked out "
                       "for this run yet. Build the response products to add them.", "evidence": ids(k)})
 
-    if "sec1_sev" in K:
+    if "sec1_at" in K:
+        nxt = [f"sector {p} ({v(f'sec{p}_at')})" for p in (2, 3) if f"sec{p}_at" in K]
+        text = f"Start in search sector 1 ({v('sec1_at')}), then " + " and ".join(nxt) + "." if nxt else \
+            f"Start in search sector 1 ({v('sec1_at')})."
+        keys = [f"sec{p}_at" for p in (1, 2, 3)]
+        if "lz" in K:
+            text += f" {_n(v('lz'))} landing zone candidates are mapped for reconnaissance, not approved for use."
+            keys.append("lz")
+        items.append({"kind": "search", "text": text, "evidence": ids(*keys)})
+    elif "sec1_sev" in K:
         s1 = K["sec1_sev"]
         text = (f"Start in priority sector 1 ({s1.get('locator')}): about {_n(v('sec1_sev'))} structures expected "
                 f"Major or Destroyed and about {_n(v('sec1_ppl'))} people in them.")
@@ -431,7 +457,8 @@ def _write_rules(K: dict[str, dict], meta: dict) -> list[dict]:
         items.append({"kind": "search", "text": text, "evidence": ids(*keys)})
     elif meta["n_features"]:
         items.append({"kind": "search", "text": "No search sectors are ranked for this run. Start where the map shows "
-                      "structures likely Destroyed or Major, then work outward.", "evidence": ids("severe")})
+                      + ("damage signs" if "signs" in K else "structures likely Destroyed or Major") + ", then work outward.",
+                      "evidence": ids("severe", "signs")})
 
     bits, keys = [], []
     if meta.get("no_inventory"):

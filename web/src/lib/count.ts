@@ -31,6 +31,8 @@ export interface Look {
 }
 export interface VisitHome {
   id: string;
+  /** short code on the paper list, typed into the crews' own form: "R17B" */
+  code: string;
   lon: number;
   lat: number;
   what: string;
@@ -53,7 +55,12 @@ export interface CountState {
   name: string;
   official: boolean;
   example: boolean;
-  /** a replay only: what the ground calls add up to */
+  /** made-up damage; the answer stays sealed until the drill is finished */
+  drill: "flood" | "wind" | null;
+  result: { rated: number; right: number; side: number; minutes: { visit: number | null; close: number | null; finish: number | null } } | null;
+  /** badly damaged homes crews recorded that the list does not have */
+  off_list: number;
+  /** a replay, or a finished drill: the true number */
   truth: number | null;
   created_utc: string;
   source: { kind: string; area?: string; label?: string; miles?: number; note: string };
@@ -125,17 +132,60 @@ async function problem(r: Response): Promise<Refused> {
 
 export const loadCounts = () => ask<CountRow[]>("");
 export const previewCount = (s: CountSource) => ask<Preview>("/preview", s);
-export const drawCount = (name: string, source: CountSource) => ask<CountState>("", { name, source });
+export const drawCount = (name: string, source: CountSource, drill: "flood" | "wind" | null) => ask<CountState>("", { name, source, drill });
 export const loadCount = (id: string) => ask<CountState>(`/${id}`);
 export const loadCountHomes = (id: string) => ask<[number, number][]>(`/${id}/homes`);
 export const openWave = (id: string, crews: number) => ask<CountState>(`/${id}/wave`, { crews });
 export const closeWave = (id: string) => ask<CountState>(`/${id}/close`, {});
 export const finishCount = (id: string) => ask<CountState>(`/${id}/finish`, {});
 
-/** The printable statement in a new tab. Fetched, because a link cannot carry the key. */
-export async function openSheet(id: string): Promise<void> {
+/** A results file from the crews' own form, and what the server made of it. */
+export interface FileAsk {
+  csv: string;
+  columns?: Record<string, string>;
+  levels?: Record<string, string>;
+  event?: string;
+  older?: boolean;
+  picks?: Record<string, string>;
+}
+export interface FileResult {
+  headers: string[];
+  columns: Record<string, string | null>;
+  records: number;
+  levels: { value: string; records: number; as: Outcome | null }[];
+  events: { name: string; records: number }[];
+  event: string | null;
+  ask: { src: string; row: number; what: string; level: Outcome; homes: { id: string; code: string | null; what: string; feet: number | null }[] }[];
+  new: number;
+  changed: number;
+  same: number;
+  homes: number;
+  of: number;
+  coded: number;
+  off: number;
+  undrawn: number;
+  outside: number;
+  nowhere: number;
+  unrated: number;
+  older: number;
+  other_event: number;
+  disagree: string[];
+  state?: CountState;
+}
+export const loadFile = (id: string, f: FileAsk & { save: boolean }) => ask<FileResult>(`/${id}/import`, f);
+export const uuid = () =>
+  crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
+/** One result typed in from paper. */
+export const sendTyped = (id: string, home: string, level: Outcome) =>
+  ask<{ taken: number }>(`/${id}/visits`, {
+    visits: [{ id: uuid(), home, level, at: new Date().toISOString() }],
+  });
+
+/** A page to print (the statement, crew lists, drill cards) in a new tab.
+ * Fetched, because a link cannot carry the key. */
+export async function openPage(id: string, page: string): Promise<void> {
   const tab = window.open("", "_blank");
-  const r = await fetch(`${API_URL}/ops/count/${id}/sheet.html`, { headers: authHeaders() });
+  const r = await fetch(`${API_URL}/ops/count/${id}/${page}`, { headers: authHeaders() });
   if (!r.ok) {
     tab?.close();
     throw await problem(r);

@@ -24,6 +24,7 @@ def out(tmp_path, monkeypatch):
         "run_id": "testvale-run-1", "generated_utc": "2026-09-26T05:38:03Z",
         "event": {"id": "helene-2024-nc", "name": "Hurricane Helene (NC)", "declarations": ["DR-4827-NC"],
                   "incident_begin": "2024-09-25"},
+        "hazards": ["wildfire"],
         "aoi": {"id": AREA, "role": "TUNE", "county": "Buncombe", "name": "Testvale"},
         "counts": {"no_damage": 500, "affected": 150, "minor": 30, "major": 20, "destroyed": 100},
         "expected_counts": {"no_damage": 388.5, "affected": 206.9, "minor": 108.3, "major": 50.0, "destroyed": 69.2},
@@ -141,6 +142,29 @@ def test_rule_brief_items_cite_evidence_and_trace_fully(out):
     head = r["items"][0]["text"]
     assert "about 119 of 823 assessed structures are likely Major or Destroyed (range 105 to 133)" in head
     assert "17S LV 73 40" in r["items"][3]["text"]
+
+
+def test_after_a_flood_the_brief_gives_no_levels_or_totals(out):
+    p = out / f"{AREA}.geojson"
+    d = json.loads(p.read_text())
+    d["properties"]["hazards"] = ["riverine_flood", "wind"]
+    p.write_text(json.dumps(d))
+    r = sb.rule_brief(AREA)
+    text = " ".join(i["text"] for i in r["items"])
+    assert "damage signs at 150 of 823" in text and "not a count of damage" in text
+    assert "Major" not in text and "displaced" not in text and "(17S LV 73 40)" in text
+    assert not any("xpected" in e["label"] or "displaced" in e["label"] for e in r["evidence"])
+    assert r["untraced"] == [] and [i["kind"] for i in r["items"]] == ["headline", "damage", "access", "search", "unknown", "verify"]
+    from terratriage.ops.disseminate import brief
+
+    brief.OPS_OUT, keep = str(out), brief.OPS_OUT
+    try:
+        page = open(brief.brief(AREA, out_dir=str(out / "b")), encoding="utf-8").read()
+        note = (out / "b" / f"{AREA}_brief.txt").read_text()
+    finally:
+        brief.OPS_OUT = keep
+    for t in (page, note):
+        assert "damage signs at" in t and "likely Major" not in t and "displaced" not in t and "80% range" not in t
 
 
 def test_rule_brief_without_response_products(out):

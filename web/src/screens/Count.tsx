@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { CountMap } from "../components/count/CountMap";
+import { LoadFile } from "../components/count/LoadFile";
+import { TypeIn } from "../components/count/TypeIn";
 import { PlaceSearch, type Place } from "../components/ui/PlaceSearch";
 import { Button, Disclosure, Icon, Segmented, Spinner, Swatch } from "../components/ui/kit";
 import { areaTitle } from "../lib/areas";
@@ -14,7 +16,7 @@ import {
   loadCount,
   loadCountHomes,
   loadCounts,
-  openSheet,
+  openPage,
   openWave,
   previewCount,
   type CountRow,
@@ -44,6 +46,7 @@ function Start({ area }: { area?: string }) {
   const [miles, setMiles] = useState("1");
   const [file, setFile] = useState<{ name: string; csv: string } | null>(null);
   const [name, setName] = useState("");
+  const [drill, setDrill] = useState<"flood" | "wind" | null>(null);
   const [pre, setPre] = useState<Preview | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -79,7 +82,7 @@ function Start({ area }: { area?: string }) {
     if (!source) return;
     setBusy(true);
     try {
-      const st = await drawCount((name.trim() || auto).slice(0, 80), source);
+      const st = await drawCount((name.trim() || auto).slice(0, 80), source, drill);
       window.location.hash = `#/count/${st.id}`;
     } catch (e) {
       toast.error((e as Error).message);
@@ -177,8 +180,21 @@ function Start({ area }: { area?: string }) {
               Name
               <input className="field mt-1 w-full" maxLength={80} value={name} placeholder={auto} onChange={(e) => setName(e.target.value)} />
             </label>
+            <label className="mt-4 flex items-center gap-2 text-sm text-ink">
+              <input type="checkbox" className="h-4 w-4" checked={!!drill} onChange={(e) => setDrill(e.target.checked ? "flood" : null)} />
+              This is a drill, with made-up damage
+            </label>
+            {drill && (
+              <div className="mt-2 pl-6 text-[13px] text-ink-dim">
+                <Segmented label="Kind of damage" value={drill} onChange={setDrill} items={[{ id: "flood", label: "Flood" }, { id: "wind", label: "Wind" }]} />
+                <p className="mt-2">
+                  You print a card for every home on the visit list. The true number is sealed until you finish.{" "}
+                  {pre.homes > 320 && "For a 90-minute drill, choose about 200 homes: the first wave is then about 50 cards."}
+                </p>
+              </div>
+            )}
             <Button variant="primary" className="mt-4 !h-10" busy={busy} disabled={busy || (name.trim() || auto).length < 2} onClick={() => void draw()}>
-              Draw the visit list
+              {drill ? "Draw the drill" : "Draw the visit list"}
             </Button>
           </>
         )}
@@ -262,13 +278,13 @@ function One({ id }: { id: string }) {
         className={`order-1 bg-surface md:order-2 md:min-h-0 md:overflow-y-auto ${sees ? "md:w-[408px] md:shrink-0 md:border-l md:border-line" : "mx-auto w-full max-w-xl"}`}
         aria-label="The count"
       >
-        <Panel st={st} onState={setSt} stale={err} />
+        <Panel st={st} onState={setSt} onReload={() => void load()} stale={err} />
       </aside>
     </div>
   );
 }
 
-function Panel({ st, onState, stale }: { st: CountState; onState: (s: CountState) => void; stale: string | null }) {
+function Panel({ st, onState, onReload, stale }: { st: CountState; onState: (s: CountState) => void; onReload: () => void; stale: string | null }) {
   const [busy, setBusy] = useState(false);
   const [crews, setCrews] = useState("1");
   const run = async (f: () => Promise<CountState | void>) => {
@@ -321,7 +337,8 @@ function Panel({ st, onState, stale }: { st: CountState; onState: (s: CountState
       </a>
       <h1 className="title-display mt-1 text-[22px] leading-tight text-ink">{st.name}</h1>
       {st.example && <Note>A past disaster, counted again from the calls rescue teams made at the time.</Note>}
-      {!st.official && !st.example && <Note>Practice: made without a county key. Anyone with this page's link can change it.</Note>}
+      {st.drill && <Note>Drill: the damage is made up. Anyone with this page's link can change it.</Note>}
+      {!st.official && !st.example && !st.drill && <Note>Practice: made without a county key. Anyone with this page's link can change it.</Note>}
       {stale && <Note>Not up to date: {stale}</Note>}
 
       {k ? (
@@ -336,12 +353,29 @@ function Panel({ st, onState, stale }: { st: CountState; onState: (s: CountState
             </b>
             . Crews found {n0(k.found)} at {homes(k.visited)}.
           </p>
+          {st.off_list > 0 && (
+            <p className="mt-1 text-[13px] text-ink-dim">
+              Not in the number: {n0(st.off_list)} badly damaged {st.off_list === 1 ? "home" : "homes"} that the list does not have.
+            </p>
+          )}
           {st.asof && !st.example && (
             <p className="mt-1 text-[13px] text-ink-faint">
               Last result {new Date(st.asof.last_result_utc).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
             </p>
           )}
-          {st.truth != null && (
+          {st.result && st.truth != null && (
+            <div className="mt-3 border-l-2 border-brand pl-3 text-[15px] text-ink">
+              <p>
+                The sealed answer: <b className="tnum">{n0(st.truth)}</b> homes.{" "}
+                {k.low <= st.truth && st.truth <= k.high ? "It is inside the range." : "It is outside the range. That should happen at most about 1 time in 10."}
+              </p>
+              <p className="mt-1 text-[13px] text-ink-dim">
+                Crews gave {n0(st.result.right)} of {n0(st.result.rated)} cards the right level, and put {n0(st.result.side)} on the right side of the line between minor and major.
+                {st.result.minutes.close != null && ` First number after ${Math.max(1, Math.round(st.result.minutes.close))} minutes.`}
+              </p>
+            </div>
+          )}
+          {st.truth != null && st.example && (
             <p className="mt-2 text-[15px] text-ink">
               Rescue teams rated all {n0(st.homes)}. The true number was <b className="tnum">{n0(st.truth)}</b>.
             </p>
@@ -364,7 +398,8 @@ function Panel({ st, onState, stale }: { st: CountState; onState: (s: CountState
               <div className="bar-track mt-2 h-1.5" role="presentation">
                 <div className="bar-fill bg-ink" style={{ width: `${(100 * done) / Math.max(1, out.length)}%` }} />
               </div>
-              <CrewLinks id={st.id} crews={wave.crews} />
+              <CrewLinks id={st.id} crews={wave.crews} drill={!!st.drill} />
+              <Results st={st} onState={onState} onReload={onReload} />
               <Button
                 className="mt-3 !h-10"
                 variant={left ? "secondary" : "primary"}
@@ -394,7 +429,8 @@ function Panel({ st, onState, stale }: { st: CountState; onState: (s: CountState
                 <b>Next, get to the {homes(a.homes)} nobody could rate.</b> If they are like the others, the range becomes {n0(a.low)} to{" "}
                 {n0(a.high)}. The list has only those stops.
               </p>
-              <CrewLinks id={st.id} crews={1} />
+              <CrewLinks id={st.id} crews={1} redo />
+              <Results st={st} onState={onState} onReload={onReload} />
               <div className="mt-3 flex flex-wrap items-end gap-2">
                 {send("Send another wave instead", false)}
                 {finish}
@@ -411,6 +447,7 @@ function Panel({ st, onState, stale }: { st: CountState; onState: (s: CountState
               </div>
             </>
           )}
+          {!st.open && k && a?.do !== "reach" && <Results st={st} onState={onState} onReload={onReload} />}
           {st.rare && !st.open && (
             <p className="mt-3 text-[13px] text-ink-dim">
               Bad damage is rare on this list, so the range stays wide. A smaller place, or a list of reported homes, gives a tighter count.
@@ -422,7 +459,7 @@ function Panel({ st, onState, stale }: { st: CountState; onState: (s: CountState
       {k && (
         <>
           <div className="mt-5 flex flex-wrap gap-2 border-t border-line pt-4">
-            <Button className="!h-10" onClick={() => void openSheet(st.id).catch((e: Error) => toast.error(e.message))}>
+            <Button className="!h-10" onClick={() => void openPage(st.id, "sheet.html").catch((e: Error) => toast.error(e.message))}>
               Statement to print
             </Button>
             {sees(st) && (
@@ -474,6 +511,9 @@ function Panel({ st, onState, stale }: { st: CountState; onState: (s: CountState
                   {st.short
                     ? "Lists this short were checked on parts of past disasters used to build the method. The range held the true number at least 9 times in 10."
                     : 'In 153 past disasters the method had not seen, the range held the true number at least 9 times in 10, and the "at least" figure was right at least 19 times in 20.'}
+                </p>
+                <p>
+                  The range assumes crews rated homes correctly. It does not cover rating mistakes.
                 </p>
                 <p>
                   Homes nobody could rate widen the range: {n0(k.unreached)} so far. The low end treats them as undamaged, the high end as
@@ -538,7 +578,22 @@ function Narrowing({ looks, truth }: { looks: Look[]; truth: number | null }) {
   );
 }
 
-function CrewLinks({ id, crews }: { id: string; crews: number }) {
+/** Results that did not come from a crew's phone. */
+function Results({ st, onState, onReload }: { st: CountState; onState: (s: CountState) => void; onReload: () => void }) {
+  return (
+    <div className="mt-3 border-t border-line">
+      <Disclosure title="Load results from Survey123 or CrisisTrack">
+        <LoadFile st={st} onState={onState} />
+      </Disclosure>
+      <Disclosure title="Type in results from paper">
+        <TypeIn st={st} onSaved={onReload} />
+      </Disclosure>
+    </div>
+  );
+}
+
+function CrewLinks({ id, crews, drill, redo }: { id: string; crews: number; drill?: boolean; redo?: boolean }) {
+  const page = (p: string) => void openPage(id, p).catch((e: Error) => toast.error(e.message));
   const send = async (n: number) => {
     const url = `${window.location.origin}${window.location.pathname}#/field/${id}/${n}`;
     try {
@@ -562,8 +617,20 @@ function CrewLinks({ id, crews }: { id: string; crews: number }) {
           <button className="rounded px-2 py-1.5 text-ink underline hover:bg-surface-2" onClick={() => void send(n)}>
             Copy link
           </button>
+          {!redo && (
+            <button className="rounded px-2 py-1.5 text-ink underline hover:bg-surface-2" onClick={() => page(`list.html?crew=${n}`)}>
+              Print
+            </button>
+          )}
         </li>
       ))}
+      {drill && (
+        <li>
+          <Button className="mt-1 !h-10" onClick={() => page("cards.html")}>
+            Damage cards to print
+          </Button>
+        </li>
+      )}
     </ul>
   );
 }

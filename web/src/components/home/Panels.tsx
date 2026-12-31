@@ -1,7 +1,7 @@
 /* What sits beside the map. One of three things: what is happening now, one
  * past disaster, or one place. Each has a single main action. */
 import { useMemo, useState, type ReactNode } from "react";
-import { areaTitle, centerOf, isNC, sevOf } from "../../lib/areas";
+import { areaSays, areaTitle, centerOf, isNC, sevOf } from "../../lib/areas";
 import type { CountyShapes, Disaster, DisasterDetail, Spot, StormReports } from "../../lib/find";
 import { contains, miles, overlaps } from "../../lib/geo";
 import { useJobs } from "../../lib/jobs";
@@ -99,7 +99,7 @@ function AreaRows({ areas }: { areas: OpsAreaSummary[] }) {
         <Row
           key={a.id}
           title={areaTitle(a.id, a.aoi.name)}
-          end={<span title="Expected Major or Destroyed: verify on the ground">~{n0(sevOf(a))}</span>}
+          sub={areaSays(a)}
           onClick={() => go(`#/ops/${a.id}`)}
         />
       )}

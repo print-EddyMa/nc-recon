@@ -95,6 +95,11 @@ def rates_homes(hazards: list[str] | None) -> bool:
     return "wildfire" in (hazards or [])
 
 
+SIGNS = ("minor", "major", "destroyed")          # a call that counts as a damage sign where levels are not given
+LOOK_FIRST = ("Imagery has not been shown to rate buildings for this hazard, so no level or total is given. "
+              "It says where to look first. For a number, count homes with crew visits.")
+
+
 def flood_note(hazards: list[str] | None) -> str:
     """The measured accuracy (docs/model/FLOOD_MODEL.md), for every page that leads with a damage figure."""
     return FLOOD_NOTE if FLOOD & set(hazards or []) else ""

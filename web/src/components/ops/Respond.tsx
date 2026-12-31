@@ -51,8 +51,11 @@ export function StatusShape({ s, size = 14 }: { s: LifelineColour; size?: number
 export default function Respond({
   areaId,
   onFocus,
+  rates,
 }: {
   areaId: string;
+  /** imagery may give levels here (wildfire); otherwise no total is shown */
+  rates: boolean;
   /** centre the map here (USNG cell, cluster, landing zone) */
   onFocus: (ll: [number, number]) => void;
 }) {
@@ -264,12 +267,18 @@ export default function Respond({
               <tr className="text-xs text-ink-faint">
                 <th className="pb-1 text-left font-medium">#</th>
                 <th className="pb-1 text-left font-medium">USNG 1 km</th>
-                <th className="pb-1 text-right font-medium" title="People expected in Major or Destroyed buildings">
-                  In severe
-                </th>
-                <th className="pb-1 text-right font-medium" title="Buildings expected at Major or Destroyed">
-                  ≥ Major
-                </th>
+                {rates ? (
+                  <>
+                    <th className="pb-1 text-right font-medium" title="People expected in Major or Destroyed buildings">
+                      In severe
+                    </th>
+                    <th className="pb-1 text-right font-medium" title="Buildings expected at Major or Destroyed">
+                      ≥ Major
+                    </th>
+                  </>
+                ) : (
+                  <th className="pb-1 text-right font-medium">Buildings</th>
+                )}
                 <th className="pb-1 text-right font-medium">Cut off</th>
               </tr>
             </thead>
@@ -278,8 +287,14 @@ export default function Respond({
                 <tr key={x.usng_1km} className="cursor-pointer border-t border-line hover:bg-surface-2" onClick={() => onFocus(x.center)}>
                   <td className="py-1.5 font-mono font-semibold text-ink">{x.priority}</td>
                   <td className="py-1.5 font-mono text-ink">{x.usng_1km}</td>
-                  <td className="py-1.5 text-right font-mono font-semibold text-ink">{n0(x.people_in_severe_expected)}</td>
-                  <td className="py-1.5 text-right font-mono text-ink-dim">{n0(x.major_or_destroyed_expected)}</td>
+                  {rates ? (
+                    <>
+                      <td className="py-1.5 text-right font-mono font-semibold text-ink">{n0(x.people_in_severe_expected)}</td>
+                      <td className="py-1.5 text-right font-mono text-ink-dim">{n0(x.major_or_destroyed_expected)}</td>
+                    </>
+                  ) : (
+                    <td className="py-1.5 text-right font-mono text-ink-dim">{n0(x.buildings)}</td>
+                  )}
                   <td className="py-1.5 text-right font-mono text-ink-dim">{x.cut_off_people ? n0(x.cut_off_people) : "·"}</td>
                 </tr>
               ))}

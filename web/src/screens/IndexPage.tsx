@@ -22,7 +22,7 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
 }
 
 function Area({ r }: { r: IndexRecord }) {
-  const exp = Object.fromEntries(FEMA.map((c) => [c, r.damage[c]?.expected ?? 0])) as Record<FemaClass, number>;
+  const exp = Object.fromEntries(FEMA.map((c) => [c, r.damage?.[c]?.expected ?? 0])) as Record<FemaClass, number>;
   const sev = r.major_or_destroyed;
   return (
     <article className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] lg:gap-14" aria-labelledby={`h-${r.area}`}>
@@ -48,6 +48,8 @@ function Area({ r }: { r: IndexRecord }) {
         </a>
       </div>
       <div className="min-w-0">
+        {sev && (
+          <>
         <p className="tnum text-[clamp(4.5rem,10vw,7.5rem)] font-medium leading-[0.85] tracking-[-0.05em]">
           {n(sev.expected)}
         </p>
@@ -64,6 +66,18 @@ function Area({ r }: { r: IndexRecord }) {
             </li>
           ))}
         </ul>
+          </>
+        )}
+        {r.look_first && (
+          <>
+            <p className="tnum text-[clamp(4.5rem,10vw,7.5rem)] font-medium leading-[0.85] tracking-[-0.05em]">
+              {n(r.look_first.buildings_with_damage_signs)}
+            </p>
+            <p className="mt-3 max-w-[44ch] text-ink-dim">
+              buildings with damage signs in imagery, of {n(r.buildings.assessed)} it could read. {r.look_first.note}
+            </p>
+          </>
+        )}
         <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
           {r.access && <Stat label="Road segments cut" value={n(r.access.road_segments_blocked)} />}
           {r.access && (
@@ -104,7 +118,7 @@ export default function IndexPage() {
         <>
           <HeroTitle>Damage index</HeroTitle>
           <p className="mt-5 max-w-[60ch] text-lg leading-relaxed text-ink-dim">
-            A public damage count for every place assessed. Here is one.
+            What imagery shows in every place assessed. Here is one.
           </p>
         </>
       }

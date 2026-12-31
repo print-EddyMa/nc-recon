@@ -28,6 +28,11 @@ def aggregate(area: str) -> str:
         fc = json.load(fh)
     imp_p = os.path.join(OPS_OUT, f"{area}.impact.json")
     impact = json.load(open(imp_p, encoding="utf-8")) if os.path.exists(imp_p) else {}
+    from . import words
+    from .ida import _hazards
+
+    remote = words.rates_homes(_hazards(fc, None))   # elsewhere: how many show damage signs, never levels
+    keys = tuple(FEMA) if remote else ("damage_signs",)
     by_imp = {t["tract"]: t for t in impact.get("tracts", [])}
     feats = [f["properties"] for f in fc["features"]]
     lons = [p["centroid"][0] for p in feats]
@@ -42,11 +47,14 @@ def aggregate(area: str) -> str:
         if not hit:
             continue
         fips = tracts[hit[0]]["properties"]["FIPS"]
-        a = acc.setdefault(fips, {c: 0.0 for c in FEMA} | {"structures": 0, "not_assessed": 0, "needs_review": 0})
+        a = acc.setdefault(fips, {c: 0.0 if remote else 0 for c in keys} | {"structures": 0, "not_assessed": 0, "needs_review": 0})
         a["structures"] += 1
         if p.get("damage_probs"):
-            for c in FEMA:
-                a[c] += p["damage_probs"][c]
+            if remote:
+                for c in FEMA:
+                    a[c] += p["damage_probs"][c]
+            else:
+                a["damage_signs"] += int(p.get("damage_level") in words.SIGNS)
             a["needs_review"] += int(p["needs_review"])
         else:
             a["not_assessed"] += 1
@@ -69,7 +77,7 @@ def aggregate(area: str) -> str:
         # count is withheld (or the tract has under SUPPRESS assessed homes)
         # they are withheld too, or a single household could be read off them
         few = a["structures"] < SUPPRESS or (imp.get("structures") or 0) < SUPPRESS
-        for k in ("expected_displaced", "need_index"):
+        for k in ("expected_displaced", "need_index") if remote else ():
             v = imp.get(k)
             if few and v is not None:
                 props[k] = None
@@ -85,7 +93,7 @@ def aggregate(area: str) -> str:
     with open(path, "w", encoding="utf-8") as fh:
         json.dump({"type": "FeatureCollection", "properties": {
             "area": area, "run_id": fc["properties"]["run_id"], "suppression_threshold": SUPPRESS,
-            "note": "Tract-level expected counts (sum of per-structure probabilities). "
-                    "Counts below the threshold are withheld.", "disclaimer": DISCLAIMER},
+            "note": ("Tract-level expected counts (sum of per-structure probabilities). " if remote else words.LOOK_FIRST + " ")
+                    + "Counts below the threshold are withheld.", "disclaimer": DISCLAIMER},
             "features": out}, fh)
     return path

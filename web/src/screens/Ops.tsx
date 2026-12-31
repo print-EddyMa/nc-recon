@@ -13,6 +13,10 @@ import {
   FEMA,
   FEMA_HEX,
   FEMA_LABEL,
+  hasSigns,
+  ratesHomes,
+  shownLabel,
+  shownLevel,
   HAZARD_LABEL,
   NOT_ASSESSED_HEX,
   checkCoverageFull,
@@ -592,6 +596,7 @@ function AreaInspector({
   onDeleted: () => void;
 }) {
   const p = fc.properties;
+  const rates = ratesHomes(hazardsOf(p));
   const [exporting, setExporting] = useState(false);
   const [packing, setPacking] = useState(false);
   const [hasChecks, setHasChecks] = useState<boolean | null>(null);
@@ -734,10 +739,10 @@ function AreaInspector({
               </a>
             )}
             <Section id="respond" title="Response plan" tab={tab} onTab={onTab}>
-              <Respond key={`respond-${reload}`} areaId={areaId} onFocus={onFocus} />
+              <Respond key={`respond-${reload}`} areaId={areaId} onFocus={onFocus} rates={rates} />
             </Section>
             <Section id="people" title="People and needs" tab={tab} onTab={onTab}>
-              <ImpactPanel key={`people-${reload}`} areaId={areaId} />
+              <ImpactPanel key={`people-${reload}`} areaId={areaId} rates={rates} />
             </Section>
             <Section id="checks" title="Checks on this assessment" tab={tab} onTab={onTab}>
               <ChecksPanel key={`checks-${reload}`} area={areaId} />
@@ -753,6 +758,7 @@ function AreaInspector({
             <StructureCard
               areaId={areaId}
               f={sel}
+              rates={rates}
               address={address}
               labeled={labels[sel.properties.ncr_id]}
               note={note}
@@ -763,7 +769,7 @@ function AreaInspector({
               total={queue.length}
             />
           ) : (
-            <ReviewList queue={queue} labeledCount={Object.keys(labels).length} onPick={onSelect} />
+            <ReviewList queue={queue} rates={rates} labeledCount={Object.keys(labels).length} onPick={onSelect} />
           ))}
       </div>
     </div>
@@ -809,6 +815,7 @@ function AreaOverview({
   checks: ReactNode;
 }) {
   const p = fc.properties;
+  const rates = ratesHomes(hazardsOf(p));
   const sev = sevOf(p);
   const [lo, hi] = sevRange(p);
   const max = Math.max(1, ...FEMA.map((c) => p.expected_counts[c] ?? 0));
@@ -835,18 +842,27 @@ function AreaOverview({
           </div>
         </a>
       )}
-      <div className="grid grid-cols-2 gap-4">
-        <Figure big={!counted} label="Major or Destroyed, from imagery" value={`~${n0(sev)}`} />
-        <Figure big={!counted} label="Buildings read" value={n0(p.n_structures - p.not_assessed.total)} />
-      </div>
-      {hazardsOf(p).some((h) => ["riverine_flood", "flash_flood", "landslide"].includes(h)) && (
-        <p className="mt-3 text-[13px] leading-snug text-ink-dim">
-          Flood damage is hard to see from above. In our one independent test (Barnardsville), 1 in 9 damage calls was right. Use this to
-          choose where to look, not as a count.
-        </p>
+      {!rates && (
+        <>
+          <p className="text-[15px] leading-snug text-ink">
+            Imagery shows damage signs at <b className="tnum">{n0(FEMA.filter(hasSigns).reduce((t, c) => t + (p.counts[c] ?? 0), 0))}</b> of{" "}
+            {n0(p.n_structures - p.not_assessed.total)} buildings it could read. That says where to look first. It is not a count of damage.
+          </p>
+          {hazardsOf(p).some((h) => ["riverine_flood", "flash_flood", "landslide"].includes(h)) && (
+            <p className="mt-2 text-[13px] leading-snug text-ink-dim">
+              Flood damage is hard to see from above. In our one independent test (Barnardsville), 1 in 9 damage calls was right.
+            </p>
+          )}
+        </>
+      )}
+      {rates && (
+        <div className="grid grid-cols-2 gap-4">
+          <Figure big={!counted} label="Major or Destroyed, from imagery" value={`~${n0(sev)}`} />
+          <Figure big={!counted} label="Buildings read" value={n0(p.n_structures - p.not_assessed.total)} />
+        </div>
       )}
 
-      <table className="tnum mt-4 w-full text-[13px]">
+      {rates && <table className="tnum mt-4 w-full text-[13px]">
         <caption className="sr-only">Expected structures by damage level</caption>
         <thead>
           <tr className="text-xs text-ink-faint">
@@ -870,16 +886,16 @@ function AreaOverview({
             </tr>
           ))}
         </tbody>
-      </table>
+      </table>}
       {queue.length > 0 && (
         <Button className="mt-4 w-full" variant="primary" onClick={onReview}>
-          Review {queue.length.toLocaleString()} uncertain calls
+          {rates ? `Review ${n0(queue.length)} uncertain calls` : `Look at ${n0(queue.length)} buildings in the photos`}
         </Button>
       )}
       <div className="mt-4 border-t border-line">
         {checks}
-        <Disclosure title="About these numbers">
-          <table className="tnum w-full text-xs text-ink-dim">
+        <Disclosure title={rates ? "About these numbers" : "About this imagery"}>
+          {rates && <table className="tnum w-full text-xs text-ink-dim">
             <caption className="pb-1 text-left text-ink-faint">Likely range of the counts</caption>
             <tbody>
               <tr>
@@ -893,9 +909,9 @@ function AreaOverview({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table>}
           <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-ink-dim">
-            <li>The real uncertainty is wider than these ranges: verify on the ground.</li>
+            {rates && <li>The real uncertainty is wider than these ranges: verify on the ground.</li>}
             {p.not_assessed.inventory === "unavailable" && (
               <li>The federal building inventory was not available, so buildings missed here are not counted.</li>
             )}
@@ -922,7 +938,7 @@ function photoLag(reasons: string[]): string | null {
   return `The after photo was taken ${m[2] ? `${m[1]} to ${m[2]}` : m[1]} days after the event${Number(m[2] ?? m[1]) > 45 ? "; cleanup or rebuilding since then can hide damage" : ""}.`;
 }
 
-function ImpactPanel({ areaId }: { areaId: string }) {
+function ImpactPanel({ areaId, rates }: { areaId: string; rates: boolean }) {
   const [imp, setImp] = useState<Impact | null | "none">(null);
   useEffect(() => {
     loadImpact(areaId)
@@ -949,12 +965,14 @@ function ImpactPanel({ areaId }: { areaId: string }) {
   return (
     <div className="pt-4">
       <div className="grid grid-cols-2 gap-4">
-        <Figure
-          big
-          label="Likely displaced"
-          value={`~${Math.round(imp.expected_displaced.median)}`}
-          range={`${Math.round(imp.expected_displaced.p10)}–${Math.round(imp.expected_displaced.p90)}`}
-        />
+        {rates && (
+          <Figure
+            big
+            label="Likely displaced"
+            value={`~${Math.round(imp.expected_displaced.median)}`}
+            range={`${Math.round(imp.expected_displaced.p10)}–${Math.round(imp.expected_displaced.p90)}`}
+          />
+        )}
         <Figure
           big
           label="Homes not read"
@@ -967,7 +985,7 @@ function ImpactPanel({ areaId }: { areaId: string }) {
         <thead>
           <tr className="text-xs text-ink-faint">
             <th className="pb-1 text-left font-medium">Tract</th>
-            <th className="pb-1 text-right font-medium">Displaced</th>
+            {rates && <th className="pb-1 text-right font-medium">Displaced</th>}
             <th className="pb-1 text-right font-medium" title="CDC social vulnerability percentile">
               Vulnerability
             </th>
@@ -983,10 +1001,10 @@ function ImpactPanel({ areaId }: { areaId: string }) {
                 <td className="py-1.5 text-ink" title={t.location ?? ""}>
                   {(t.location ?? t.tract).split(";")[0].replace("Census Tract ", "")}
                 </td>
-                <td className="py-1.5 text-right font-mono text-ink">{t.expected_displaced != null ? `~${Math.round(t.expected_displaced)}` : "too few"}</td>
+                {rates && <td className="py-1.5 text-right font-mono text-ink">{t.expected_displaced != null ? `~${Math.round(t.expected_displaced)}` : "too few"}</td>}
                 <td className="py-1.5 text-right font-mono text-ink-dim">{t.svi_percentile != null ? `${Math.round(t.svi_percentile * 100)}%` : "n/a"}</td>
                 <td className="py-1.5 pl-2">
-                  <div className="bar-track ml-auto h-1.5 w-20" title="Displaced people, weighted by social vulnerability">
+                  <div className="bar-track ml-auto h-1.5 w-20" title={rates ? "Displaced people, weighted by social vulnerability" : "Damage signs in imagery, weighted by social vulnerability"}>
                     <div className="bar-fill bg-meter" style={{ width: `${((t.need_index ?? 0) / maxNeed) * 100}%` }} />
                   </div>
                 </td>
@@ -1102,10 +1120,12 @@ function FemaPanel({ areaId }: { areaId: string }) {
 
 function ReviewList({
   queue,
+  rates,
   labeledCount,
   onPick,
 }: {
   queue: OpsProps[];
+  rates: boolean;
   labeledCount: number;
   onPick: (id: string) => void;
 }) {
@@ -1129,13 +1149,13 @@ function ReviewList({
       {note}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-dim">
         <span>
-          <b className="tnum font-mono text-ink">{queue.length.toLocaleString()}</b> to check, {signal ? "likeliest damage first" : "most severe first"}{labeledCount > 0 ? ` · ${labeledCount} done` : ""}
+          <b className="tnum font-mono text-ink">{queue.length.toLocaleString()}</b> to check, {signal || !rates ? "strongest signs first" : "most severe first"}{labeledCount > 0 ? ` · ${labeledCount} done` : ""}
         </span>
       </div>
       <div className="mt-3 flex items-center gap-2.5 px-1 pb-1 text-xs text-ink-faint" aria-hidden>
-        <span className="w-[86px]">Our call</span>
+        <span className={rates ? "w-[86px]" : "w-[134px]"}>{rates ? "Our call" : "Imagery"}</span>
         <span className="flex-1">Grid</span>
-        {signal ? <span title="How strongly the flood model reads damage here">Damage</span> : <span title="Chance the building is Major or Destroyed">Severe</span>}
+        {!rates ? null : signal ? <span title="How strongly the flood model reads damage here">Damage</span> : <span title="Chance the building is Major or Destroyed">Severe</span>}
         <span className="w-14 text-right" title="People estimated to live or work there">People</span>
       </div>
       <ul className="divide-y divide-line border-y border-line">
@@ -1147,12 +1167,12 @@ function ReviewList({
               onClick={() => onPick(p.ncr_id)}
               className="flex w-full items-center gap-2.5 px-1 py-2.5 text-left hover:bg-surface-2 md:py-2"
             >
-              <Swatch c={p.damage_level ?? "none"} />
-              <span className="w-16 shrink-0 truncate text-[12px] text-ink">
-                {p.damage_level ? FEMA_LABEL[p.damage_level] : "Not read"}
+              <Swatch c={shownLevel(p.damage_level, rates) ?? "none"} />
+              <span className={`${rates ? "w-16" : "w-28"} shrink-0 truncate text-[12px] text-ink`}>
+                {p.damage_level ? shownLabel(p.damage_level, rates) : "Not read"}
               </span>
               <span className="tnum flex-1 truncate font-mono text-[12px] text-ink-dim">{p.usng_10m}</span>
-              <span className="tnum font-mono text-xs text-ink-dim">
+              <span className={`tnum font-mono text-xs text-ink-dim ${rates ? "" : "hidden"}`}>
                 {(reviewChance(p) * 100).toFixed(0)}%<span className="sr-only">{signal ? " damage signal" : " chance of Major or Destroyed"}</span>
               </span>
               <span className="tnum w-14 text-right font-mono text-xs text-ink-faint">{occupantsOf(p)}<span className="sr-only"> people</span></span>
@@ -1242,7 +1262,7 @@ const EVIDENCE: Record<string, string> = {
   M1: "NC Recon damage model",
   M2: "Second look (flood model)",
 };
-function evidenceSays(e: OpsProps["evidence"][number]): string {
+function evidenceSays(e: OpsProps["evidence"][number], rates: boolean): string {
   if (!e.available) {
     const why = e.unavailable_reason ?? "";
     if (why.startsWith("MISREGISTERED")) return "photos do not line up well enough here";
@@ -1263,12 +1283,13 @@ function evidenceSays(e: OpsProps["evidence"][number]): string {
   const l = e.likelihood ?? [];
   const top = Math.max(...l, 0);
   if (!e.weight || l.length !== FEMA.length || top - Math.min(...l) < 0.02) return "no sign either way";
-  return `points to ${FEMA_LABEL[FEMA[l.indexOf(top)]]}`;
+  return `points to ${shownLabel(FEMA[l.indexOf(top)], rates)}`.replace(/(Damage|No damage) signs$/, (x) => x.toLowerCase());
 }
 
 function StructureCard({
   areaId,
   f,
+  rates,
   address,
   labeled,
   note,
@@ -1280,6 +1301,7 @@ function StructureCard({
 }: {
   areaId: string;
   f: OpsFeature;
+  rates: boolean;
   address?: string;
   labeled?: string;
   note: string;
@@ -1342,14 +1364,18 @@ function StructureCard({
           {p.field_level && <div className="mb-1 text-xs text-ink-faint">From imagery</div>}
           <div className="flex items-baseline justify-between">
             <span className="inline-flex items-center gap-2 text-base font-semibold text-ink">
-              <Swatch c={p.damage_level!} className="h-3 w-3" />
-              {FEMA_LABEL[p.damage_level!]}
+              <Swatch c={shownLevel(p.damage_level, rates)!} className="h-3 w-3" />
+              {shownLabel(p.damage_level!, rates)}
             </span>
-            <span className="tnum font-mono text-xs text-ink-dim">{(p.confidence! * 100).toFixed(0)}% likely</span>
+            {rates && <span className="tnum font-mono text-xs text-ink-dim">{(p.confidence! * 100).toFixed(0)}% likely</span>}
           </div>
-          <div className="mt-2">
-            <ProbBar probs={p.damage_probs} />
-          </div>
+          {rates ? (
+            <div className="mt-2">
+              <ProbBar probs={p.damage_probs} />
+            </div>
+          ) : (
+            <p className="mt-1 text-[13px] text-ink-dim">Imagery cannot rate a building for this hazard. Someone has to see it.</p>
+          )}
           {p.needs_review && (
             <p className="mt-2 flex gap-2 rounded border border-review/40 bg-review/10 px-2.5 py-1.5 text-xs text-ink">
               <Icon name="eye" className="mt-px h-3.5 w-3.5 text-review" />
@@ -1414,7 +1440,7 @@ function StructureCard({
             {p.evidence.map((e) => (
               <li key={e.id} className="flex gap-2">
                 <span className="w-36 shrink-0 text-ink">{EVIDENCE[e.id] ?? e.id}</span>
-                <span className={e.available ? "text-ink-dim" : "text-ink-faint"}>{evidenceSays(e)}</span>
+                <span className={e.available ? "text-ink-dim" : "text-ink-faint"}>{evidenceSays(e, rates)}</span>
               </li>
             ))}
           </ul>
@@ -1554,17 +1580,18 @@ function LegendFilter({
 }) {
   const [open, setOpen] = useState(() => window.matchMedia?.("(min-width: 768px)").matches ?? true);
   const [more, setMore] = useState(false);
+  const rates = ratesHomes(hazardsOf(fc.properties));
   const counts = useMemo(() => {
     const c: Record<LevelKey, number> = { no_damage: 0, affected: 0, minor: 0, major: 0, destroyed: 0, none: 0 };
     let review = 0;
     let known = 0;
     for (const f of fc.features) {
-      c[f.properties.damage_level ?? "none"]++;
+      c[shownLevel(f.properties.damage_level, rates) ?? "none"]++;
       if (isOpen(f.properties, labels)) review++;
       if (heightOf(f as OpsFeature) != null) known++;
     }
     return { c, review, known, unknown: fc.features.length - known };
-  }, [fc, labels]);
+  }, [fc, labels, rates]);
   if (!open)
     return (
       <button className={btnClass("secondary", "sm", "shadow-1")} onClick={() => setOpen(true)} aria-expanded={false}>
@@ -1586,12 +1613,12 @@ function LegendFilter({
   return (
     <div className="panel w-48 p-1">
       <div className="flex items-center justify-between px-1.5 pb-0.5">
-        <span className="label">Damage</span>
+        <span className="label">{rates ? "Damage" : "Where to look first"}</span>
         <button className="text-ink-faint hover:text-ink" onClick={() => setOpen(false)} aria-label="Fold the legend">
           <Icon name="x" className="h-3 w-3" />
         </button>
       </div>
-      {FEMA.map((c) => row(c, FEMA_LABEL[c]))}
+      {rates ? FEMA.map((c) => row(c, FEMA_LABEL[c])) : [row("minor", "Damage signs"), row("no_damage", "No damage signs")]}
       {counts.c.none > 0 && row("none", "Not assessed")}
       <button
         onClick={() => onReviewOnly(!reviewOnly)}
@@ -1627,7 +1654,7 @@ function LegendFilter({
             </>
           )}
           {extra}
-          <p className="pt-1">Faint fill: less certain.</p>
+          {rates && <p className="pt-1">Faint fill: less certain.</p>}
         </div>
       )}
     </div>
@@ -1928,15 +1955,16 @@ function OpsMap({
     };
   }, [picking, ready, mapRef, onPick]);
 
+  const rates = !fc || ratesHomes(hazardsOf(fc.properties));
   const data = useMemo(
     () =>
       fc
         ? fc.features.filter(
             (f) =>
-              (!reviewOnly || isOpen(f.properties, labels)) && !hidden.has(f.properties.damage_level ?? "none"),
+              (!reviewOnly || isOpen(f.properties, labels)) && !hidden.has(shownLevel(f.properties.damage_level, rates) ?? "none"),
           )
         : [],
-    [fc, reviewOnly, hidden, labels],
+    [fc, reviewOnly, hidden, labels, rates],
   );
 
   // outlines that must read on both base maps and on imagery
@@ -1950,6 +1978,7 @@ function OpsMap({
     on: view3d,
     terrain,
     features: data as OpsFeature[],
+    rates,
     selected,
     dark,
     onSelect,
@@ -2005,8 +2034,8 @@ function OpsMap({
           if (p.field_level) return [...hexRgb(FEMA_HEX[p.field_level]), shown ? 150 : 255];
           if (!p.damage_level) return [...hexRgb(NOT_ASSESSED_HEX), 220];
           // over imagery the fill is a tint, so the roof stays readable
-          const c = p.confidence ?? 0;
-          return [...hexRgb(FEMA_HEX[p.damage_level]), Math.round(shown ? 45 + 60 * c : 80 + 170 * c)];
+          const c = rates ? (p.confidence ?? 0) : 0.6;
+          return [...hexRgb(FEMA_HEX[shownLevel(p.damage_level, rates)!]), Math.round(shown ? 45 + 60 * c : 80 + 170 * c)];
         },
         getLineColor: (f): RGBA => {
           const p = f.properties;
@@ -2014,7 +2043,7 @@ function OpsMap({
           if (p.field_level) return [...FIELD, 255];
           if (labels[p.ncr_id]) return [...LABELED, 255];
           if (showReview && p.needs_review && p.damage_level) return [...REVIEW, 255];
-          if (shown && p.damage_level) return [...hexRgb(FEMA_HEX[p.damage_level]), 255];
+          if (shown && p.damage_level) return [...hexRgb(FEMA_HEX[shownLevel(p.damage_level, rates)!]), 255];
           return [110, 110, 110, 170];
         },
         getLineWidth: (f) =>
@@ -2028,8 +2057,8 @@ function OpsMap({
                   ? 1.5
                   : 0.8,
         updateTriggers: {
-          getFillColor: [shown],
-          getLineColor: [selected, labels, shown, dark, showReview],
+          getFillColor: [shown, rates],
+          getLineColor: [selected, labels, shown, dark, showReview, rates],
           getLineWidth: [selected, shown, showReview],
         },
         onClick: (info: PickingInfo) => {
@@ -2073,7 +2102,7 @@ function OpsMap({
     return out;
     // SELECT and LABELED follow `dark`
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, areas, selected, labels, onSelect, picking, preview, shown, dark, resp, view3d, showReview]);
+  }, [data, areas, selected, labels, onSelect, picking, preview, shown, dark, resp, view3d, showReview, rates]);
 
   // deck.gl's overlay cannot follow MapLibre terrain (it throws reading the
   // terrain elevation every frame), and in 3D MapLibre draws the buildings
@@ -2137,13 +2166,13 @@ function OpsMap({
           style={{ left: hover.x + 14, top: hover.y + 14 }}
         >
           <div className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
-            <Swatch c={hover.p.field_level ?? hover.p.damage_level ?? "none"} />
+            <Swatch c={hover.p.field_level ?? shownLevel(hover.p.damage_level, rates) ?? "none"} />
             {hover.p.field_level
               ? `Field: ${FEMA_LABEL[hover.p.field_level]}`
               : hover.p.damage_level
-                ? FEMA_LABEL[hover.p.damage_level]
+                ? shownLabel(hover.p.damage_level, rates)
                 : "Not assessed"}
-            {hover.p.confidence != null && (
+            {rates && hover.p.confidence != null && (
               <span className="tnum font-mono text-xs font-normal text-ink-dim">
                 {(hover.p.confidence * 100).toFixed(0)}%
               </span>

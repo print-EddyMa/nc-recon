@@ -161,6 +161,8 @@ def meta():
 
 @router.get("/areas")
 def areas():
+    from .disseminate.ida import _hazards
+
     out = []
     if os.path.isdir(OPS_OUT):
         for f in sorted(os.listdir(OPS_OUT)):
@@ -172,7 +174,7 @@ def areas():
             out.append({k: p.get(k) for k in (
                 "run_id", "generated_utc", "event", "aoi", "counts", "expected_counts",
                 "expected_counts_80pct", "n_structures", "n_needs_review", "not_assessed",
-                "calibration", "warnings", "pair_context")} | {"id": f[:-8], "bbox": _bbox(f[:-8])})
+                "calibration", "warnings", "pair_context")} | {"id": f[:-8], "bbox": _bbox(f[:-8]), "hazards": _hazards(fc, None)})
     return out
 
 

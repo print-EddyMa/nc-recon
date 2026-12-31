@@ -68,10 +68,12 @@ def test_export_brief_is_written_from_the_run_being_exported(client):
     r = client.get("/ops/areas/old_fort/export.zip")
     assert r.status_code == 200
     z = zipfile.ZipFile(io.BytesIO(r.content))
-    n = json.loads(client.get("/ops/areas/old_fort").content)["properties"]["n_needs_review"]
+    p = json.loads(client.get("/ops/areas/old_fort").content)["properties"]
+    n, signs = p["n_needs_review"], sum(p["counts"][c] for c in ("minor", "major", "destroyed"))
     html, txt = (z.read(f"old_fort_brief.{x}").decode() for x in ("html", "txt"))
-    assert f"{n:,} calls still need a person" in html and f"NEEDS REVIEW: {n} " in txt
+    assert f"damage signs at <b>{signs:,}</b>" in html and f"NEEDS REVIEW: {n} " in txt
     assert "1 in 9 damage calls" in html and "1 in 9 damage calls" in txt
+    assert "Expected" not in html and "LEVELS" not in txt       # a flood: no level and no total from imagery
 
 
 @pytest.mark.skipif(not _have("old_fort"), reason="no ops output for old_fort")
@@ -98,7 +100,7 @@ def test_public_tracts_suppress_small_counts(client):
         assert "address" not in p
         for k in p["suppressed_fields"]:
             assert p[k] is None
-        for k in ("no_damage", "affected", "minor", "major", "destroyed", "structures"):
+        for k in ("damage_signs", "structures"):          # a flood: signs only, never levels
             v = p[k]
             assert v is None or v == 0 or v >= 5
 

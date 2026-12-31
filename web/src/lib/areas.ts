@@ -1,6 +1,6 @@
 // Small helpers for an assessed area, shared by the map, the search and the
 // assessment screen.
-import type { FemaClass, OpsAreaSummary } from "./ops";
+import { ratesHomes, type FemaClass, type OpsAreaSummary } from "./ops";
 
 /** The name an analyst gave the area; older assessments only have their id. */
 export const areaTitle = (id: string, name?: string) =>
@@ -19,6 +19,12 @@ export const plainEvent = (n: string) =>
 
 export const sevOf = (a: { expected_counts: Partial<Record<FemaClass, number>> }) =>
   (a.expected_counts.major ?? 0) + (a.expected_counts.destroyed ?? 0);
+
+/** What a list says about an assessed place: a total only where imagery may give one. */
+export const areaSays = (a: OpsAreaSummary) =>
+  ratesHomes(a.hazards)
+    ? `~${Math.round(sevOf(a)).toLocaleString()} Major or Destroyed`
+    : `${(a.n_structures - (a.not_assessed?.total ?? 0)).toLocaleString()} buildings read`;
 
 export const centerOf = (a: OpsAreaSummary): [number, number] | null =>
   a.aoi.center ?? (a.bbox ? [(a.bbox[0] + a.bbox[2]) / 2, (a.bbox[1] + a.bbox[3]) / 2] : null);
