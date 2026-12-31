@@ -23,11 +23,15 @@ export default class ErrorBoundary extends Component<Props, State> {
     console.error("[NC Recon] render error", this.props.label ?? "", error, info);
   }
 
+  timer = 0;
   componentDidMount() {
     window.addEventListener("online", this.reopen);
+    // a server that is being updated can be away for a few seconds, with the signal up all along
+    this.timer = window.setInterval(this.reopen, 10_000);
   }
   componentWillUnmount() {
     window.removeEventListener("online", this.reopen);
+    window.clearInterval(this.timer);
   }
 
   /** The screen's files never arrived, so trying again needs a fresh page, and
