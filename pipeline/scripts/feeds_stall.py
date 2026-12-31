@@ -6,6 +6,7 @@ In a disaster a federal site often accepts the connection and never answers,
 which is worse than being down. This sends every outside call of a real server
 to a socket that does exactly that, has map viewers ask for feeds the whole
 time, and measures how long a crew's result takes to save."""
+import json
 import os
 import socket
 import sys
@@ -44,6 +45,21 @@ def main():
         homes = [h["id"] for s in cs.call(f"/ops/count/{cid}/wave", {"crews": 4})["visits"] for h in s["homes"]]
         stop, asked = time.time() + 40, [0]
 
+        def planner(n):         # someone moving the circle about while the building list hangs
+            i = 0
+            while time.time() < stop:
+                i += 1
+                body = json.dumps({"kind": "place", "lon": -82.4 + n * .01, "lat": 35.0 + i * .01, "miles": 1}).encode()
+                t = time.time()
+                try:
+                    urllib.request.urlopen(urllib.request.Request(cs.BASE + "/ops/count/preview", body, {"Content-Type": "application/json"}), timeout=60).read()
+                except (urllib.error.URLError, OSError):
+                    pass
+                plans.append(time.time() - t)
+        plans = []
+        for n in range(20):
+            threading.Thread(target=planner, args=(n,), daemon=True).start()
+
         def viewer(n):
             while time.time() < stop:
                 asked[0] += 1
@@ -68,6 +84,7 @@ def main():
         srv.kill()
         srv.wait()
     took.sort()
+    print(f"{len(plans)} lists asked for by 20 planners, slowest answer {max(plans, default=0):.0f} s")
     bad = sum(t > 2 for t in took)
     print(f"{asked[0]} feed requests from 80 viewers; {len(took)} results sent, middle {1000 * took[len(took) // 2]:.0f} ms, slowest "
           f"{'never answered' if took[-1] == 99 else f'{took[-1]:.1f} s'}, over 2 s: {bad}")

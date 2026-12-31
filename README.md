@@ -23,7 +23,7 @@
 <p align="center">
   <a href="#five-minutes-with-it"><img src="docs/media/drill.gif" alt="A flood drill in Boone, North Carolina. Crews' ratings fill the map wave by wave, the number narrows, and the sealed true answer is revealed inside the range" width="100%"></a>
 </p>
-<p align="center"><sub>A drill in Boone, North Carolina: real homes, made-up damage. The first wave's range just missed the sealed answer, 112. The second caught it. We left that in, because it is what 9 times in 10 looks like.</sub></p>
+<p align="center"><sub>A drill in Boone, North Carolina: real homes, made-up damage. After the first wave the range just missed the sealed answer, 112. NC Recon asked for another wave, and the second range held it.</sub></p>
 
 <p align="center">
   <a href="#run-it">Run it</a> ·
@@ -41,8 +41,8 @@ a storm like that, a county has to tell the state how many homes are destroyed o
 have major damage. Most of them have not been seen yet. Count too low and help is
 asked for late. Count too high and it comes apart when FEMA checks.
 
-We first tried to answer it from the air. After a wildfire it worked: one
-held-out fire, 95.7% right. After a flood it did not: from above, a house with four feet of water in it looks like a
+We first tried to answer it from the air. After a wildfire that
+held up in our one held-out test. After a flood it did not: from above, a house with four feet of water in it looks like a
 house. So we changed the question. **Imagery and flood maps say where to look.
 People at the door decide the number.**
 
@@ -67,7 +67,7 @@ range, and how it was worked out.*
 
 ## Run it
 
-You need [Python 3.12 or newer](https://www.python.org/downloads/) and [Node 22 or newer](https://nodejs.org/). No keys, no account.
+You need macOS or Linux, [Python 3.12 or newer](https://www.python.org/downloads/) and [Node 22 or newer](https://nodejs.org/). No keys, no account.
 
 ```bash
 git clone --depth 1 https://github.com/print-EddyMa/nc-recon.git
@@ -77,15 +77,16 @@ cd nc-recon
 
 Open <http://127.0.0.1:8000>. The first run downloads about 250 MB, takes
 about 1 GB of disk, and took 81 seconds on our laptop. After that it starts in
-seconds. The script is for macOS and Linux.
+seconds. We test it on macOS with Python 3.13.
 
-`./run.sh --models` adds what it takes to read imagery. To put it on a server for
+`./run.sh --models` adds the wildfire model. The flood and wind model is a separate
+[474 MB download](pipeline/weights/README.md). To put it on a server for
 a county, with sign-in, HTTPS and backups, see [DEPLOYMENT.md](docs/ops/DEPLOYMENT.md).
 
 ## Five minutes with it
 
 1. Open the menu, then **Count damaged homes**.
-2. Choose **Around a place**, search a town you know, and pick **0.5 miles**. Any place in the country works.
+2. Choose **Around a place**, search a town you know, and change the distance until the list has about 200 homes. The first wave is then about 50 of them. Any place in the country works.
 3. Tick **This is a drill**, choose flood or wind, and press **Draw the drill**. The true number is now sealed.
 4. Send a wave. Open crew 1's list in another tab and the damage cards beside it, and rate the homes from the cards.
 5. Close the wave. You have a number and a range, and NC Recon tells you whether to send another wave or stop.
@@ -97,15 +98,16 @@ Your copy answers only to your own computer. To use it from phones, [put it on a
 
 ## Does it work?
 
-**On 153 past disasters it was never tuned on, the range held the true number at
-least 9 times in 10**, counting the homes on the building list. We wrote the pass
+**We replayed 153 past disasters it was never tuned on, and the range held the true
+number at least 9 times in 10**, counting the homes on the building list. The visits
+were simulated. The true numbers are FEMA's and CAL FIRE's own inspections. We wrote the pass
 mark down first, scored once, and published it: [the rule](docs/count/RULE.md),
 [the results](docs/count/METHOD.md#results), [the raw file](docs/count/holdout.json).
 
 | What we tested | What happened |
 |---|---|
-| The count, on 444 places in 153 disasters | Range held the truth in 94.8% to 98.7% of runs. Median error of the estimate 5.5% to 10% |
-| The count, Helene, 30 North Carolina counties | Range held the truth in 96.7% of 180 runs |
+| The count, on 444 places in 153 disasters | Range held the truth in 94.8% to 98.7% of simulated counts. Median error of the estimate 5.5% to 10% |
+| The count, Helene, 30 North Carolina counties | Range held the truth in 96.7% of 180 simulated counts |
 | Wildfire imagery, Eaton fire 2025, 2,246 buildings held out | 95.7% of the buildings it called badly damaged were, and it found 94.2% of them ([model card](docs/model/MODEL_CARD.md)) |
 | **Flood imagery, Barnardsville after Helene** | **About as good as chance.** 44 of 390 calls were right ([what happened](docs/model/FLOOD_MODEL.md)). So after a flood, NC Recon gives no damage level or total from imagery |
 | Crash test: 20 crews sending at once, server killed mid-way | 160 of 160 homes kept, none changed, none twice |

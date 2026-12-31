@@ -38,7 +38,9 @@ import secrets
 import shutil
 import sys
 import threading
+import time
 import zipfile
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
 
 import numpy as np
@@ -122,42 +124,75 @@ def homes_near(lon: float, lat: float, miles: float) -> tuple[list[list[Any]], s
         if fd is not None and str(occ or "").startswith(("RES1", "RES2", "RES3")) and field._m(lon, lat, x, y) <= r:
             out[f"fd:{fd}"] = [f"fd:{fd}", x, y, occ, 0.3 if str(zone or "").upper().startswith(("A", "V")) else 0.05]
 
-    note = "Homes in the USACE National Structure Inventory; FEMA flood zones visited more often"
-    try:
-        for f in _inventory(tuple(round(v, 4) for v in (lon - half_x, lat - half_y, lon + half_x, lat + half_y))):
-            p = f.get("properties") or {}
-            if p.get("x") is not None and p.get("y") is not None:
-                take(p.get("fd_id"), round(float(p["x"]), 6), round(float(p["y"]), 6), p.get("occtype"), p.get("firmzone"))
-    except Exception as ex:  # noqa: BLE001  the inventory is down: what is loaded, and say what that means
-        print(f"[count] national inventory not reached: {str(ex)[:120]}")
-        note += ". The national inventory could not be reached, so homes in any county not loaded here are missing"
     idx = field._build_index()
     dx, dy = int(half_x // field.CELL) + 1, int(half_y // field.CELL) + 1
     cx, cy = int(lon // field.CELL), int(lat // field.CELL)
     for i in range(cx - dx, cx + dx + 1):
         for j in range(cy - dy, cy + dy + 1):
             for b in idx["cells"].get((i, j), ()):
-                if b["kind"] == "baseline" and f"fd:{b['fd_id']}" not in out:
+                if b["kind"] == "baseline":
                     take(b["fd_id"], b["lon"], b["lat"], b.get("occupancy"), b.get("zone"))
+    note = "Homes in the USACE National Structure Inventory"
+    more = _inventory(tuple(round(v, 4) for v in (lon - half_x, lat - half_y, lon + half_x, lat + half_y)), 3.0 if out else 15.0)
+    for p in more or []:
+        if p["x"] is not None and p["y"] is not None:
+            take(p["fd_id"], round(float(p["x"]), 6), round(float(p["y"]), 6), p["occtype"], p["firmzone"])
+    if len({h[4] for h in out.values()}) > 1:
+        note += "; FEMA flood zones visited more often"
+    if more is None:            # what is loaded, and what that means
+        note += ". The national inventory did not answer, so homes in any county not loaded here are missing"
     return [out[k] for k in sorted(out)], note
 
 
-def _inventory(bbox: tuple[float, ...]) -> list[dict[str, Any]]:
+_inv_pool = ThreadPoolExecutor(4, thread_name_prefix="nsi")
+_inv_now: dict[str, Future] = {}
+_inv_lock = threading.Lock()
+_inv_rest = 0.0                 # no new question to the inventory before this time
+
+
+def _inventory(bbox: tuple[float, ...], wait_s: float) -> list[dict[str, Any]] | None:
+    """The national inventory's buildings in a box, or None if it does not
+    answer in `wait_s`. The question goes on in the background, so asking again
+    a little later finds the answer kept; after a failure it rests a minute."""
+    global _inv_rest
     from . import guard
-    from .collect.base import DiskCache, http_json
-    from .collect.nsi import API
+    from .collect.base import DiskCache
 
     cache, key = DiskCache("nsi_homes"), "_".join(f"{v:.4f}" for v in bbox).replace("-", "m").replace(".", "p")
     hit = cache.get(key, 180 * 86400)
-    if hit is None:
-        if guard.offline():
-            raise OSError("offline")
+    if hit is not None:
+        return hit
+    with _inv_lock:
+        job = _inv_now.get(key)
+        if job is None:
+            if guard.offline() or time.time() < _inv_rest or len(_inv_now) >= 12:
+                return None
+            job = _inv_now[key] = _inv_pool.submit(_ask_inventory, bbox, cache, key)
+    try:
+        return job.result(wait_s)
+    except Exception:  # noqa: BLE001  slow or down: the caller says what may be missing
+        return None
+
+
+def _ask_inventory(bbox: tuple[float, ...], cache: Any, key: str) -> list[dict[str, Any]]:
+    global _inv_rest
+    from .collect.base import http_json
+    from .collect.nsi import API
+
+    try:
         w, s, e, n = bbox
         d = http_json(API, params={"bbox": f"{w},{s},{e},{s},{e},{n},{w},{n},{w},{s}", "fmt": "fc"}, timeout=25, retries=1)
         keep = ("fd_id", "x", "y", "occtype", "firmzone")
-        hit = [{"properties": {k: (f.get("properties") or {}).get(k) for k in keep}} for f in d["features"]]
-        cache.put(key, hit)
-    return hit
+        out = [{k: (f.get("properties") or {}).get(k) for k in keep} for f in d["features"]]
+        cache.put(key, out)
+        return out
+    except Exception as ex:
+        _inv_rest = time.time() + 60
+        print(f"[count] national inventory not reached: {str(ex)[:120]}")
+        raise
+    finally:
+        with _inv_lock:
+            _inv_now.pop(key, None)
 
 
 _COL = {"lat": ("lat", "latitude", "y"), "lon": ("lon", "lng", "long", "longitude", "x"),
@@ -208,7 +243,7 @@ def gather(src: dict[str, Any]) -> tuple[list[list[Any]], str]:
     elif kind == "place":
         homes, note = homes_near(float(src["lon"]), float(src["lat"]), float(src["miles"]))
         if not homes:
-            raise ValueError("the national list of buildings did not answer; try again, or upload a list of homes" if "could not be reached" in note
+            raise ValueError("the national list of buildings did not answer; try again, or upload a list of homes" if "did not answer" in note
                              else "no homes were found here; choose a wider circle or upload a list of homes")
     elif kind == "list":
         homes, note = homes_from_csv(str(src.get("csv") or ""))
