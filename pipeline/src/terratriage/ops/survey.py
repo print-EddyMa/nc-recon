@@ -109,22 +109,55 @@ def homes_from_area(area: str) -> tuple[list[list[Any]], str]:
 
 
 def homes_near(lon: float, lat: float, miles: float) -> tuple[list[list[Any]], str]:
+    """Homes within `miles`, from the loaded counties and, for whatever part of
+    the circle is not loaded, straight from the national inventory. Without that
+    second part a circle over a county line would miss homes and never say so."""
     from . import field
 
     r = miles * 1609.344
+    half_x, half_y = r / (111320 * max(0.2, math.cos(math.radians(lat)))), r / 110540
+    out: dict[str, list[Any]] = {}
+
+    def take(fd: Any, x: float, y: float, occ: Any, zone: Any) -> None:
+        if fd is not None and str(occ or "").startswith(("RES1", "RES2", "RES3")) and field._m(lon, lat, x, y) <= r:
+            out[f"fd:{fd}"] = [f"fd:{fd}", x, y, occ, 0.3 if str(zone or "").upper().startswith(("A", "V")) else 0.05]
+
+    note = "Homes in the USACE National Structure Inventory; FEMA flood zones visited more often"
+    try:
+        for f in _inventory(tuple(round(v, 4) for v in (lon - half_x, lat - half_y, lon + half_x, lat + half_y))):
+            p = f.get("properties") or {}
+            if p.get("x") is not None and p.get("y") is not None:
+                take(p.get("fd_id"), round(float(p["x"]), 6), round(float(p["y"]), 6), p.get("occtype"), p.get("firmzone"))
+    except Exception as ex:  # noqa: BLE001  the inventory is down: what is loaded, and say what that means
+        print(f"[count] national inventory not reached: {str(ex)[:120]}")
+        note += ". The national inventory could not be reached, so homes in any county not loaded here are missing"
     idx = field._build_index()
-    dx = int(r / (111320 * max(0.2, math.cos(math.radians(lat)))) // field.CELL) + 1
-    dy = int(r / 110540 // field.CELL) + 1
+    dx, dy = int(half_x // field.CELL) + 1, int(half_y // field.CELL) + 1
     cx, cy = int(lon // field.CELL), int(lat // field.CELL)
-    out = {}
     for i in range(cx - dx, cx + dx + 1):
         for j in range(cy - dy, cy + dy + 1):
             for b in idx["cells"].get((i, j), ()):
-                if b["kind"] == "baseline" and str(b.get("occupancy") or "").startswith(("RES1", "RES2", "RES3")) \
-                        and field._m(lon, lat, b["lon"], b["lat"]) <= r:
-                    zone = str(b.get("zone") or "").upper().startswith(("A", "V"))
-                    out[f"fd:{b['fd_id']}"] = [f"fd:{b['fd_id']}", b["lon"], b["lat"], b["occupancy"], 0.3 if zone else 0.05]
-    return [out[k] for k in sorted(out)], "Homes in the USACE National Structure Inventory; FEMA flood zones visited more often"
+                if b["kind"] == "baseline" and f"fd:{b['fd_id']}" not in out:
+                    take(b["fd_id"], b["lon"], b["lat"], b.get("occupancy"), b.get("zone"))
+    return [out[k] for k in sorted(out)], note
+
+
+def _inventory(bbox: tuple[float, ...]) -> list[dict[str, Any]]:
+    from . import guard
+    from .collect.base import DiskCache, http_json
+    from .collect.nsi import API
+
+    cache, key = DiskCache("nsi_homes"), "_".join(f"{v:.4f}" for v in bbox).replace("-", "m").replace(".", "p")
+    hit = cache.get(key, 180 * 86400)
+    if hit is None:
+        if guard.offline():
+            raise OSError("offline")
+        w, s, e, n = bbox
+        d = http_json(API, params={"bbox": f"{w},{s},{e},{s},{e},{n},{w},{n},{w},{s}", "fmt": "fc"}, timeout=25, retries=1)
+        keep = ("fd_id", "x", "y", "occtype", "firmzone")
+        hit = [{"properties": {k: (f.get("properties") or {}).get(k) for k in keep}} for f in d["features"]]
+        cache.put(key, hit)
+    return hit
 
 
 _COL = {"lat": ("lat", "latitude", "y"), "lon": ("lon", "lng", "long", "longitude", "x"),
@@ -175,7 +208,8 @@ def gather(src: dict[str, Any]) -> tuple[list[list[Any]], str]:
     elif kind == "place":
         homes, note = homes_near(float(src["lon"]), float(src["lat"]), float(src["miles"]))
         if not homes:
-            raise ValueError("no homes are loaded here; load the county's buildings under County records first")
+            raise ValueError("the national list of buildings did not answer; try again, or upload a list of homes" if "could not be reached" in note
+                             else "no homes were found here; choose a wider circle or upload a list of homes")
     elif kind == "list":
         homes, note = homes_from_csv(str(src.get("csv") or ""))
     else:

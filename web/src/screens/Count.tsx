@@ -54,10 +54,14 @@ function Start({ area }: { area?: string }) {
     loadCounts().then(setRows, () => setRows([]));
     loadOpsAreas().then(
       // places kept aside to test the imagery cannot be counted here
-      (a) => setAreas(a.filter((x) => x.aoi.role !== "TEST")),
+      (all) => {
+        const a = all.filter((x) => x.aoi.role !== "TEST");
+        setAreas(a);
+        if (!a.length && !area) setKind((k) => (k === "area" ? "place" : k)); // a new copy has no assessed place yet
+      },
       () => setAreas([]),
     );
-  }, []);
+  }, [area]);
   const source = useMemo((): CountSource | null => {
     if (kind === "area") return pick ? { kind, area: pick } : null;
     if (kind === "place") return place ? { kind, lon: place.lon, lat: place.lat, miles: Number(miles), label: place.label.slice(0, 120) } : null;
