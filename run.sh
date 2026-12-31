@@ -16,7 +16,7 @@ for p in python3.13 python3.14 python3.12 python3; do
   if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; sys.exit(sys.version_info < (3, 12))'; then PY=$p; break; fi
 done
 [ -n "$PY" ] || { say "NC Recon needs Python 3.12 or newer: https://www.python.org/downloads/"; exit 1; }
-command -v npm >/dev/null 2>&1 && node -e 'process.exit(+process.versions.node.split(".")[0] < 22)' ||
+command -v npm >/dev/null 2>&1 && node -e 'process.exit(parseInt(process.versions.node) < 22 ? 1 : 0)' ||
   { say "NC Recon needs Node 22 or newer: https://nodejs.org/"; exit 1; }
 
 NEED=pipeline/requirements.txt

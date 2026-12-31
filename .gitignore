@@ -110,3 +110,4 @@ site/film/*.mp4
 
 # home page art sources, read by site/assets/home_art.py (links in site/assets/web/home/CREDITS.txt)
 site/assets/src_home/
+web/dist-local/
