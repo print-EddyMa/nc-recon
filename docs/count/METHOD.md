@@ -142,6 +142,9 @@ The true number was 64.
   for a person to place. Typed codes avoid this.
 - **Drills are practice.** The sealed answer in a drill is made-up damage on real
   homes. It tests the crews and the workflow, not the imagery.
+  In a short drill (about 200 homes, one wave, about 52 homes visited), 200 draws each
+  for flood and wind, the range held the sealed answer 97.5% and 98.5% of the time, and
+  was typically 64 homes wide (`pipeline/scripts/drill_check.py`).
 - **Never yet used in a live disaster.**
 
 ## When things break
@@ -152,7 +155,8 @@ The true number was 64.
 - **The server dies while crews are sending.** `pipeline/scripts/count_stress.py`
   sends results from many crews at one internet address and kills the server without
   warning. 10 crews with two kills and 20 crews with one: 160 homes each time, none
-  lost, none changed, none recorded twice. The server was back in 1.2 seconds.
+  lost, none changed, none recorded twice. The server was back in 1.2 seconds, with
+  or without an outside connection.
 
 ## Checking a count
 

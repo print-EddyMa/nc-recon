@@ -240,6 +240,11 @@ const changed = () => listeners.forEach((f) => f());
 
 export async function queueReport(p: Omit<Pending, "created">): Promise<void> {
   await putPending({ ...p, created: Date.now() });
+  try {
+    localStorage.setItem("ncr:reports:out", "1"); // main.tsx looks here, so any page sends it
+  } catch {
+    /* the Field page still sends it */
+  }
   changed();
   void flushOutbox();
 }
@@ -279,7 +284,9 @@ export async function flushOutbox(): Promise<{ sent: number; left: number }> {
     flushing = false;
     changed();
   }
-  return { sent, left: (await pendingReports()).length };
+  const left = await pendingReports();
+  if (!left.some((p) => !p.error)) localStorage.removeItem("ncr:reports:out");
+  return { sent, left: left.length };
 }
 
 export const discardPending = async (id: string) => {

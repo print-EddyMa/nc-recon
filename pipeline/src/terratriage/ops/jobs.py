@@ -467,11 +467,17 @@ def recent(n: int = 20) -> list[Job]:
     return sorted(_jobs.values(), key=lambda j: -j.created)[:n]
 
 
-def prune_orphans() -> list[str]:
-    """At startup: drop OPS registry entries whose assessment never finished
-    (e.g. the server restarted mid-job). Nothing runs at that point."""
+def prune_orphans(interrupted: list[str]) -> list[str]:
+    """At startup: drop the areas of the jobs a restart just interrupted (ids
+    from `restore`), if they never got a result. No other area is touched: a
+    results folder that is missing, on another disk or half restored must never
+    cost a county its imagery or its list of areas."""
     from . import OPS_OUT
     from .plan.events import load_events
+
+    areas = {_jobs[i].area for i in interrupted if i in _jobs and _jobs[i].kind == "assess"}
+    if not areas:
+        return []                                    # and no call to FEMA on an ordinary start
 
     out = OPS_OUT
     removed = []
@@ -481,7 +487,7 @@ def prune_orphans() -> list[str]:
         return removed
     for ev in evs.values():
         for aid, a in list(ev.aois.items()):
-            if a.role == "OPS" and not os.path.exists(os.path.join(out, f"{aid}.geojson")):
+            if aid in areas and a.role == "OPS" and not os.path.exists(os.path.join(out, f"{aid}.geojson")):
                 try:
                     delete_area(aid)
                     removed.append(aid)

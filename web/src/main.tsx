@@ -9,10 +9,11 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 )
 
-// ratings a crew made without signal go out from whichever page is opened next
+// ratings and photos a crew made without signal go out from whichever page is opened next
 const sendWaiting = () => {
   try {
     if (localStorage.getItem('ncr:visits:out')?.includes('{')) void import('./lib/count').then((m) => m.sendVisits())
+    if (localStorage.getItem('ncr:reports:out')) void import('./lib/county').then((m) => m.flushOutbox())
   } catch {
     /* storage is blocked: nothing can be waiting either */
   }

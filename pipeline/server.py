@@ -208,7 +208,7 @@ def _recover_after_restart() -> None:
         lost = restore()
         if lost:
             print(f"[server] {len(lost)} assessment job(s) were interrupted by the restart: marked lost")
-        pruned = prune_orphans()
+        pruned = prune_orphans(lost)
         if pruned:
             print(f"[server] pruned unfinished operational areas: {pruned}")
     except Exception as ex:  # noqa: BLE001
