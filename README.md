@@ -23,7 +23,7 @@
 <p align="center">
   <a href="#five-minutes-with-it"><img src="docs/media/drill.gif" alt="A flood drill in Boone, North Carolina. Crews' ratings fill the map wave by wave, the number narrows, and the sealed true answer is revealed inside the range" width="100%"></a>
 </p>
-<p align="center"><sub>A drill in Boone, North Carolina: real homes, made-up damage. After the first wave the range just missed the sealed answer, 112. NC Recon asked for another wave, and the second range held it.</sub></p>
+<p align="center"><sub>A drill in Boone, North Carolina: real homes, made-up damage. After 231 visits the range was 120 to 199. Then the sealed answer was opened: 159.</sub></p>
 
 <p align="center">
   <a href="#run-it">Run it</a> ·
@@ -88,7 +88,7 @@ a county, with sign-in, HTTPS and backups, see [DEPLOYMENT.md](docs/ops/DEPLOYME
 1. Open the menu, then **Count damaged homes**.
 2. Choose **Around a place**, search a town you know, and change the distance until the list has about 200 homes. The first wave is then about 50 of them. Any place in the country works.
 3. Tick **This is a drill**, choose flood or wind, and press **Draw the drill**. The true number is now sealed.
-4. Send a wave. Open crew 1's list in another tab and the damage cards beside it, and rate the homes from the cards.
+4. Press **Send the first wave**. Open the visit list in one tab and **Damage cards to print** in another, and rate each home from its card.
 5. Close the wave. You have a number and a range, and NC Recon tells you whether to send another wave or stop.
 6. Finish, and the sealed answer is opened. Did your range hold it?
 
