@@ -107,6 +107,9 @@ Everything the system writes lives in the `ncrecon-data` volume (`/app/data`):
 | Path | What | Re-derivable? |
 |---|---|---|
 | `labels/*.csv` | **Ground-truth labels from analysts** | **No: the most valuable data in the system** |
+| `count/` | damage counts: the drawn list, every visit | No |
+| `field/` | field reports and photos | No |
+| `recovery/`, `truth/`, `keys.json` | recovery ledgers, Verify judgments, key hashes | No |
 | `ops_registry.yaml` | provisional events + operational areas | No |
 | `jobs.json` | recent assessment jobs (status, steps, errors) | No (history only) |
 | `output/ops/` | assessments, impact, exports, briefs | By re-running (hours) |
@@ -119,6 +122,11 @@ Back up daily:
 docker compose exec ncrecon python scripts/run.py ops-backup --out /app/data/backup.tar.gz
 docker compose cp ncrecon:/app/data/backup.tar.gz ./ncrecon-backup-$(date +%F).tar.gz
 ```
+
+The archive holds photos and addresses of single homes, so keep it private, and keep a
+copy on another machine. To bring a server back, start from empty data and run
+`python scripts/run.py ops-restore <archive>` before the server starts. It never writes
+over anything that is already there.
 
 ## When sources are down
 
@@ -171,6 +179,7 @@ Verified by blackholing hosts in the container (`--add-host=<host>:127.0.0.1`).
 | `NCR_CSP_CONNECT` | (none) | extra origins the browser may call directly |
 | `NCR_DEV_OPEN` | off | local development only |
 | `NCR_KEYS_FILE` | `data/keys.json` | personal keys (admin, inspector, viewer), stored as SHA-256 only |
+| `NCR_COUNT_DIR` | `data/count` | damage counts: the drawn list and the log of every visit |
 | `NCR_FIELD_DIR` | `data/field` | field reports and their re-encoded photos |
 | `NCR_FIELD_PUBLIC` | off | `1` opens resident photo reports (kept unconfirmed until an inspector confirms) |
 | `NCR_FIELD_AI_MODEL` | `claude-opus-5-5` | model for the suggested level on a field photo (needs `ANTHROPIC_API_KEY`) |

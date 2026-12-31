@@ -64,6 +64,21 @@ def test_bad_role_rejected(fixture_json):
 
 
 @pytest.mark.live
-def test_openfema_live():
+def test_openfema_live(monkeypatch):
+    monkeypatch.setattr(ev, "_down_until", 0.0)
     d = ev.fetch_declaration(4827, max_age_s=0)
     assert d.incident_begin == date(2024, 9, 25)
+
+
+def test_a_dead_fema_site_is_asked_once_not_per_event(monkeypatch, tmp_path):
+    """With a copy at hand, one short try, then the copies for ten minutes."""
+    asked = []
+
+    def dead(url, **k):
+        asked.append(k)
+        raise ev.SourceUnavailable("down")
+    monkeypatch.setattr("terratriage.ops.collect.base.OPS_CACHE", str(tmp_path))
+    monkeypatch.setattr(ev, "http_json", dead)
+    monkeypatch.setattr(ev, "_down_until", 0.0)
+    assert ev.fetch_declaration(4827).fema_id and ev.fetch_declaration(4856).fema_id
+    assert len(asked) == 1 and asked[0]["retries"] == 1 and asked[0]["timeout"] <= 10

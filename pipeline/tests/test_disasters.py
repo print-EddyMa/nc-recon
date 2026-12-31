@@ -60,6 +60,16 @@ def test_search_says_nothing_for_nonsense():
     assert d.search("zzqx") == [] and d.search("") == [] and d.search("the storm") == []
 
 
+def test_a_new_copy_knows_every_past_disaster(monkeypatch, tmp_path):
+    from terratriage.ops.corpus import store
+
+    monkeypatch.undo()
+    monkeypatch.setattr(store, "derived_dir", lambda: tmp_path)
+    monkeypatch.setattr(d, "_all", None)
+    assert d.search("hurricane floyd")[0]["began"].startswith("1999") and len(d.every()) > 3000
+    d._all = None
+
+
 def test_newer_declarations_come_from_the_feed(monkeypatch):
     from terratriage.ops.collect import incidents
 

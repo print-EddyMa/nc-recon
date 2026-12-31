@@ -5,7 +5,7 @@
  * on the server only when they press Enter.
  */
 import { API_URL } from "./catalog";
-import { areaTitle, isNC, plainEvent, sevOf } from "./areas";
+import { areaSays, areaTitle, isNC, plainEvent, sevOf } from "./areas";
 import { ncAlerts } from "./nc";
 import { authHeaders, loadOpsAreas, type OpsAreaSummary } from "./ops";
 import { loadSuggestions, prefillFrom, type AssessPrefill, type Suggestions } from "./suggest";
@@ -185,7 +185,7 @@ const areaHit = (a: OpsAreaSummary): Hit => ({
   key: `a${a.id}`,
   kind: "Assessed",
   title: areaTitle(a.id, a.aoi.name),
-  sub: `${plainEvent(a.event?.name ?? "")} · ~${Math.round(sevOf(a)).toLocaleString()} Major or Destroyed`,
+  sub: `${plainEvent(a.event?.name ?? "")} · ${areaSays(a)}`,
   hash: `#/ops/${a.id}`,
 });
 

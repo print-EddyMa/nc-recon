@@ -144,8 +144,10 @@ export interface IndexRecord {
   assessed_utc: string | null;
   imagery: { before: string | null; after: string | null };
   buildings: { assessed: number; not_assessed: number | null; needs_review: number | null };
-  damage: Record<string, IndexLevel>;
-  major_or_destroyed: { expected: number; range_80: [number, number] };
+  /** null where imagery may not give levels (floods, wind) */
+  damage: Record<string, IndexLevel> | null;
+  major_or_destroyed: { expected: number; range_80: [number, number] } | null;
+  look_first: { buildings_with_damage_signs: number | null; note: string } | null;
   access: {
     road_segments_blocked: number | null;
     road_segments_debris_possible: number | null;

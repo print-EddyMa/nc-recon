@@ -15,8 +15,13 @@ unreachable.
 deploy/home/live.sh setup    # once: ~/ncrecon-live with a copy of the assessments and new secrets
 deploy/home/live.sh start    # server + tunnel + front end
 deploy/home/live.sh status
+deploy/home/live.sh backup   # now; also runs by itself every 6 hours while the server is up
 deploy/home/live.sh stop
 ```
+
+Backups go to `~/ncrecon-live/backups` and the last 28 are kept. They are on the same
+disk as the data. Set `NCR_BACKUP_DIR` in `~/ncrecon-live/.env` to a folder on another
+disk so that losing this computer does not lose the visits.
 
 `~/ncrecon-live/.env` holds the secrets. Never commit it or share it:
 

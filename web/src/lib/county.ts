@@ -56,6 +56,40 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 
 export const loadMe = () => get<Me>("/ops/me");
 
+const ME = "ncr:me";
+/** Who this phone was signed in as when it last had an answer. */
+export function savedMe(): Me | null {
+  try {
+    return JSON.parse(localStorage.getItem(ME) ?? "null") as Me | null;
+  } catch {
+    return null;
+  }
+}
+/** Who is signed in, for the field page. Without signal, or with the server
+ * down, a crew keeps working as before: only the server's own "no" (401 or
+ * 403) signs a phone out. What it may send is still decided by the server. */
+export async function loadMeInField(): Promise<Me | "none"> {
+  let r: Response | null = null;
+  try {
+    r = await fetch(`${API_URL}/ops/me`, { headers: authHeaders(), signal: AbortSignal.timeout(10_000) });
+  } catch {
+    /* no signal */
+  }
+  if (r?.status === 401 || r?.status === 403) {
+    localStorage.removeItem(ME);
+    return "none";
+  }
+  if (!r?.ok) return savedMe() ?? { name: "", role: "inspector", key_id: null };
+  const me = (await r.json().catch(() => null)) as Me | null;
+  if (!me?.role) return savedMe() ?? { name: "", role: "inspector", key_id: null }; // a wifi sign-in page, not our server
+  try {
+    localStorage.setItem(ME, JSON.stringify(me));
+  } catch {
+    /* a full phone: ask again next time */
+  }
+  return me;
+}
+
 // --------------------------------------------------------------------------- //
 // field
 // --------------------------------------------------------------------------- //
@@ -207,6 +241,11 @@ const changed = () => listeners.forEach((f) => f());
 
 export async function queueReport(p: Omit<Pending, "created">): Promise<void> {
   await putPending({ ...p, created: Date.now() });
+  try {
+    localStorage.setItem("ncr:reports:out", "1"); // main.tsx looks here, so any page sends it
+  } catch {
+    /* the Field page still sends it */
+  }
   changed();
   void flushOutbox();
 }
@@ -246,7 +285,9 @@ export async function flushOutbox(): Promise<{ sent: number; left: number }> {
     flushing = false;
     changed();
   }
-  return { sent, left: (await pendingReports()).length };
+  const left = await pendingReports();
+  if (!left.some((p) => !p.error)) localStorage.removeItem("ncr:reports:out");
+  return { sent, left: left.length };
 }
 
 export const discardPending = async (id: string) => {

@@ -1,0 +1,22 @@
+name: Data source
+description: A public source NC Recon should read.
+labels: [data]
+body:
+  - type: input
+    id: link
+    attributes:
+      label: Link
+    validations:
+      required: true
+  - type: input
+    id: licence
+    attributes:
+      label: Licence or terms of use
+    validations:
+      required: true
+  - type: textarea
+    id: decision
+    attributes:
+      label: Which decision would it help, and for which places?
+    validations:
+      required: true

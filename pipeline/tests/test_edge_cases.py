@@ -71,6 +71,7 @@ def test_people_figures_are_withheld_with_small_counts(out, monkeypatch):
         {"tract": "B", "structures": 8, "expected_displaced": 18.2, "need_index": 30.0, "svi_percentile": 0.6}]}))
     monkeypatch.setattr(agg, "svi_tracts", lambda bbox: [_tract("A", -82.1, 35.5, -82.0, 35.6),
                                                          _tract("B", -82.0, 35.5, -81.9, 35.6)])
+    monkeypatch.setattr("terratriage.ops.disseminate.ida._hazards", lambda fc, rsp: ["wildfire"])
     feats = {f["properties"]["tract"]: f["properties"]
              for f in json.load(open(agg.aggregate("town")))["features"]}
     a, b = feats["A"], feats["B"]
@@ -87,5 +88,6 @@ def test_people_figures_follow_the_residential_count(out, monkeypatch):
     (out / "town.impact.json").write_text(json.dumps({"tracts": [
         {"tract": "A", "structures": 3, "expected_displaced": 6.0, "need_index": 9.0, "svi_percentile": 0.5}]}))
     monkeypatch.setattr(agg, "svi_tracts", lambda bbox: [_tract("A", -82.1, 35.5, -82.0, 35.6)])
+    monkeypatch.setattr("terratriage.ops.disseminate.ida._hazards", lambda fc, rsp: ["wildfire"])
     p = json.load(open(agg.aggregate("town")))["features"][0]["properties"]
     assert p["structures"] == 10 and p["expected_displaced"] is None and p["need_index"] is None

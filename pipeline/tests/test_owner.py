@@ -31,7 +31,8 @@ def _write(out, name, role):
     feats = [_feat(i, "destroyed" if i < 10 else "no_damage", sev if i < 10 else ok) for i in range(30)]
     fc = {"type": "FeatureCollection", "features": feats,
           "properties": {"run_id": "r", "generated_utc": "2026-10-01T00:00:00Z",
-                         "event": {"id": "e", "name": "Test flood", "declarations": ["DR-4999-SC"]},
+                         "event": {"id": "e", "name": "Test event", "declarations": ["DR-4999-SC"]},
+                         "hazards": ["wildfire"],
                          "aoi": {"id": name, "role": role, "county": "Greenville"}}}
     (out / f"{name}.geojson").write_text(json.dumps(fc))
     (out / f"{name}.responder.json").write_text(json.dumps(
@@ -106,6 +107,25 @@ def test_public_answer_is_banded_and_never_names_a_building(ops):
     assert not any(i in blob for i in IDS) and "probab" not in blob
     far = owner.nearby("town", -80.0, 35.0)
     assert far["answer"] == "too_few"
+
+
+def test_after_a_flood_nobody_is_told_a_level(ops, client, monkeypatch):
+    from terratriage.ops.disseminate import index
+
+    p = ops / "town.geojson"
+    d = json.loads(p.read_text())
+    d["properties"]["hazards"] = ["riverine_flood"]
+    p.write_text(json.dumps(d))
+    api._cache.clear()
+    r = owner.record("town", IDS[0])
+    assert r["level_label"] == "Damage signs seen" and r["level"] is None and r["probability"] is None and r["probs"] == {}
+    assert owner.record("town", IDS[20])["level_label"] == "No damage signs seen"
+    a = owner.nearby("town", -82.3995, 35.6004)
+    assert a["any_damage_band"] and "severe_band" not in a and "destroyed" not in a["text"]
+    monkeypatch.setattr(index, "OPS_OUT", str(ops))
+    rec = client.get("/ops/index/town").json()
+    assert rec["damage"] is None and rec["major_or_destroyed"] is None and rec["building_loss_usd"] is None
+    assert "no level or total" in rec["look_first"]["note"]
 
 
 def test_address_match_gives_a_point_only(ops):

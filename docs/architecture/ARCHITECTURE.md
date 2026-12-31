@@ -13,7 +13,7 @@ disaster, on the forms the office already files:
 | Phase | Question the county asks | What NC Recon answers with |
 |---|---|---|
 | Before | What do we have, and what is coming? | Building baseline (NSI, USA Structures, lidar), past disasters in the county (OpenFEMA), watches, warnings and forecasts (NWS, WPC, NHC, NWPS, FIMAN) |
-| During | Which buildings are hurt, how badly, and where do we send people? | Per-building FEMA damage level from imagery, lidar and water level; field photo reports with an AI suggestion; live roads, outages, shelters, aircraft, cameras |
+| During | Which buildings are hurt, how badly, and where do we send people? | A damage count from visits to a drawn sample of homes; imagery, lidar and water level say where to look first (levels only after wildfire); field photo reports with an AI suggestion; live roads, outages, shelters, aircraft, cameras |
 | After | What do we file and what will it cost? | FEMA IA and PDA packets, debris and Public Assistance tracking, dollar estimates, volunteer referrals |
 
 ## 2. The layers

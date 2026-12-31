@@ -128,7 +128,7 @@ def test_importing_the_server_touches_no_live_state(monkeypatch):
     import sys
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
     called = []
-    monkeypatch.setattr(jobs, "prune_orphans", lambda: called.append("prune") or [])
+    monkeypatch.setattr(jobs, "prune_orphans", lambda lost: called.append("prune") or [])
     monkeypatch.setattr(jobs, "restore", lambda: called.append("restore") or [])
     import server
     importlib.reload(server)
@@ -136,6 +136,23 @@ def test_importing_the_server_touches_no_live_state(monkeypatch):
     from fastapi.testclient import TestClient
     with TestClient(server.app):            # start-up runs the recovery, once
         assert called == ["restore", "prune"]
+
+
+def test_a_missing_results_folder_costs_no_area(monkeypatch, tmp_path):
+    """Only an area whose own assessment was cut off by the restart is dropped."""
+    from types import SimpleNamespace as NS
+
+    import terratriage.ops as ops
+    from terratriage.ops.plan import events
+    monkeypatch.setattr(ops, "OPS_OUT", str(tmp_path / "not-there"))
+    aois = {a: NS(role="OPS") for a in ("finished_long_ago", "cut_off", "again")}
+    monkeypatch.setattr(events, "load_events", lambda: {"e": NS(aois=aois)})
+    gone = []
+    monkeypatch.setattr(jobs, "delete_area", gone.append)
+    mk = lambda i, area, kind: jobs.Job(id=i, area=area, event="e", name=area, lon=0, lat=0, half_m=1, kind=kind)
+    monkeypatch.setattr(jobs, "_jobs", {"1": mk("1", "cut_off", "assess"), "2": mk("2", "again", "reassess")})
+    assert jobs.prune_orphans([]) == [] and gone == []
+    assert jobs.prune_orphans(["1", "2"]) == ["cut_off"] and gone == ["cut_off"]
 
 
 def test_test_run_does_not_use_the_live_registry():

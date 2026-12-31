@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
@@ -18,7 +19,7 @@ from typing import Any
 import yaml
 
 from .. import CONFIG_DIR
-from ..collect.base import DiskCache, SchemaError, http_json
+from ..collect.base import DiskCache, SchemaError, SourceUnavailable, http_json
 from ..provenance import Provenance
 
 OPENFEMA = "https://www.fema.gov/api/open/v2/DisasterDeclarationsSummaries"
@@ -180,24 +181,35 @@ def parse_declaration(rows: list[dict[str, Any]], retrieved_url: str) -> Declara
     )
 
 
+_down_until = 0.0        # OpenFEMA did not answer: use the copies we have, ask again after this
+
+
 def fetch_declaration(number: int, *, max_age_s: float = 7 * 86400) -> Declaration:
     cache = DiskCache("openfema")
     key = f"dr_{number}"
     rows = cache.get(key, max_age_s=max_age_s)
     url = f"{OPENFEMA}?$filter=disasterNumber eq {number}"
     if rows is None:
+        global _down_until
+        seed = os.path.join(CONFIG_DIR, "seeds", f"openfema_dr_{number}.json")
+        have = os.path.exists(cache.path(key)) or os.path.exists(seed)
         try:
-            data = http_json(OPENFEMA, params={"$filter": f"disasterNumber eq {number}", "$top": 1000})
+            if have and time.monotonic() < _down_until:
+                raise SourceUnavailable("OpenFEMA did not answer a moment ago")
+            # with a copy to fall back on, one short try: a slow federal site
+            # must not hold up the server in a disaster
+            data = http_json(OPENFEMA, params={"$filter": f"disasterNumber eq {number}", "$top": 1000},
+                             **({"timeout": 6.0, "retries": 1} if have else {}))
             rows = data.get("DisasterDeclarationsSummaries")
             if not isinstance(rows, list):
                 raise SchemaError("OpenFEMA response has no DisasterDeclarationsSummaries list")
             cache.put(key, rows)
         except Exception:
+            _down_until = max(_down_until, time.monotonic() + 600)
             rows = cache.get(key)  # any age beats nothing - but say so
             if rows is None:
                 # last resort: the declaration shipped with the image, so a
                 # fresh deployment still works while OpenFEMA is unreachable
-                seed = os.path.join(CONFIG_DIR, "seeds", f"openfema_dr_{number}.json")
                 if not os.path.exists(seed):
                     raise
                 with open(seed, encoding="utf-8") as fh:

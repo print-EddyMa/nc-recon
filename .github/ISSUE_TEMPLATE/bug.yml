@@ -1,0 +1,19 @@
+name: Something is wrong
+description: A crash, a wrong number, or a screen that does not work.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it again
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: ncrecon.com or your own copy, and which phone or browser

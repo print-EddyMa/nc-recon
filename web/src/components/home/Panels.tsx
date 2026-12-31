@@ -1,7 +1,7 @@
 /* What sits beside the map. One of three things: what is happening now, one
  * past disaster, or one place. Each has a single main action. */
 import { useMemo, useState, type ReactNode } from "react";
-import { areaTitle, centerOf, isNC, sevOf } from "../../lib/areas";
+import { areaSays, areaTitle, centerOf, isNC, sevOf } from "../../lib/areas";
 import type { CountyShapes, Disaster, DisasterDetail, Spot, StormReports } from "../../lib/find";
 import { contains, miles, overlaps } from "../../lib/geo";
 import { useJobs } from "../../lib/jobs";
@@ -99,7 +99,7 @@ function AreaRows({ areas }: { areas: OpsAreaSummary[] }) {
         <Row
           key={a.id}
           title={areaTitle(a.id, a.aoi.name)}
-          end={<span title="Expected Major or Destroyed: verify on the ground">~{n0(sevOf(a))}</span>}
+          sub={areaSays(a)}
           onClick={() => go(`#/ops/${a.id}`)}
         />
       )}
@@ -324,7 +324,7 @@ export function NowPanel({
         </Group>
       ) : null}
       {(areas === null || placed.length > 0 || areasErr) && (
-        <Group title="Assessed places" note="Major or Destroyed">
+        <Group title="Assessed places">
           {areasErr && !areas ? (
             <p className="py-2 text-[13px] text-ink-dim">The assessment service is not answering.</p>
           ) : !areas ? (
@@ -433,7 +433,7 @@ export function DisasterPanel({
         </Group>
       )}
       {here.length > 0 && (
-        <Group title="Assessed places" note="Major or Destroyed">
+        <Group title="Assessed places">
           <AreaRows areas={here} />
         </Group>
       )}
@@ -562,7 +562,7 @@ export function PlacePanel({
         }
       />
       {here.length > 0 && (
-        <Group title="Assessed here" note="Major or Destroyed">
+        <Group title="Assessed here">
           <AreaRows areas={here} />
         </Group>
       )}

@@ -227,3 +227,25 @@ Guide.
 
 `site/assets/home_art.py` crops and colours them; the full list with links is
 `site/assets/web/home/CREDITS.txt`, published with the page.
+
+---
+
+# The 30 second film (29.25 s, 2026-12-24)
+
+Built by `capture_v9_stage.mjs` (the home page's own opening and dive on a controlled clock),
+`capture_v9.mjs` (screens from a scratch copy of the live data; nothing written to the live
+server), `compose_v9.py`, `render.py --html composition_v9.html --fps 60` (`--from`/`--to`
+render it in parts) and `score_v9.py`. Published at https://ncrecon.com/film/ (`site/film/`;
+the mp4 is git-ignored).
+
+| Material | Source | Licence / terms |
+|---|---|---|
+| Opening turn and dive | `web/home/scene/` with the home page's pictures | `site/assets/web/home/CREDITS.txt` |
+| App screens | The app on 2026-12-24, scratch copy; building views Swannanoa (TUNE) only | Project; basemap © OpenStreetMap contributors, CARTO |
+| Before and after | NC OneMap 2020-2023 orthoimagery and Orthoimagery_Helene_2025 | Credit NC OneMap / NC Collaboratory |
+| Photo in the phone report | Frame of DVIDS 943308, Swannanoa, 2024-11-01. An example, filed on the scratch server only; it is not a record of that building | Public domain; no DoD endorsement implied |
+| Music | "Readers! Do You Read?" by Chris Zabriskie, album Reappear, from 3:18 | CC BY 4.0; credit on the film page |
+| Effects | As in v5 (CC0, Freesound) | CC0 |
+| Type | Archivo | SIL OFL 1.1 |
+
+Figure on screen: 823 buildings read (Swannanoa: 893 footprints, 70 could not be read).

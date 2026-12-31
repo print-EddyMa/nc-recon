@@ -1,0 +1,31 @@
+name: Drill report
+description: You ran a drill, or tried to. Tell us how it went.
+labels: [drill]
+body:
+  - type: markdown
+    attributes:
+      value: "Please leave out names, street addresses and photos of real homes."
+  - type: input
+    id: who
+    attributes:
+      label: Who took part
+      description: "For example: county emergency management, 6 people. No names."
+  - type: input
+    id: size
+    attributes:
+      label: Homes on the list, crews and waves
+  - type: input
+    id: result
+    attributes:
+      label: The range, and the sealed answer
+  - type: textarea
+    id: slow
+    attributes:
+      label: What got in the way
+      description: Where people stopped, guessed, or went back to paper.
+    validations:
+      required: true
+  - type: textarea
+    id: use
+    attributes:
+      label: Would you use the number? What is missing before you could?

@@ -47,7 +47,18 @@ def area(tmp_path, monkeypatch):
     return out
 
 
-def test_fema_ia_rows_fields_and_order(area):
+def test_after_a_flood_the_level_is_left_for_the_field_team(area, monkeypatch):
+    monkeypatch.setattr("terratriage.ops.disseminate.ida._hazards", lambda fc, rsp: ["riverine_flood"])
+    paths = exports.export_area("t", out_dir=str(area / "x"))
+    with open(paths["fema_ia_csv"], newline="", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    assert [r["ncr_id"] for r in rows] == ["s0", "s2", "s6", "s1", "s5"]        # still in the order to visit
+    assert all(r["level_of_damage_assessed"] == "" and r["ncr_probability"] == "" for r in rows)
+    assert "Damage signs in imagery" in rows[0]["additional_narrative"] and "No damage signs" in rows[3]["additional_narrative"]
+
+
+def test_fema_ia_rows_fields_and_order(area, monkeypatch):
+    monkeypatch.setattr("terratriage.ops.disseminate.ida._hazards", lambda fc, rsp: ["wildfire"])
     paths = exports.export_area("t", out_dir=str(area / "x"))
     with open(paths["fema_ia_csv"], newline="", encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))

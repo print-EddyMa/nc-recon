@@ -12,7 +12,7 @@
 import { useEffect } from "react";
 import type { MLMap } from "../../lib/useMapLibre";
 import { prefersReducedMotion } from "../../lib/motion";
-import { FEMA_HEX, NOT_ASSESSED_HEX, type OpsFeature } from "../../lib/ops";
+import { FEMA_HEX, FEMA_LABEL, NOT_ASSESSED_HEX, shownLabel, shownLevel, type FemaClass, type OpsFeature } from "../../lib/ops";
 
 export const STOREY_M = 3;
 /** The terrain host as the server's Content Security Policy allows it
@@ -47,6 +47,7 @@ export function useBuildings3D({
   on,
   terrain,
   features,
+  rates,
   selected,
   dark,
   onSelect,
@@ -58,6 +59,8 @@ export function useBuildings3D({
   on: boolean;
   terrain: boolean;
   features: OpsFeature[];
+  /** imagery may give levels here; otherwise only "damage signs" or none */
+  rates: boolean;
   selected: string | null;
   dark: boolean;
   onSelect: (id: string | null) => void;
@@ -97,7 +100,7 @@ export function useBuildings3D({
             geometry: f.geometry,
             properties: {
               id: f.properties.ncr_id,
-              lvl: f.properties.field_level ?? f.properties.damage_level ?? "none",
+              lvl: f.properties.field_level ?? shownLevel(f.properties.damage_level, rates) ?? "none",
               h: h ?? 0.5,
               known: h != null,
               stories: f.properties.stories ?? null,
@@ -210,7 +213,7 @@ export function useBuildings3D({
       onHover({
         x: e.point.x,
         y: e.point.y,
-        title: lvl === "none" ? "Not assessed" : lvl.replace("_", " ").replace(/^./, (c) => c.toUpperCase()),
+        title: lvl === "none" ? "Not assessed" : rates ? FEMA_LABEL[lvl as FemaClass] : shownLabel(lvl as FemaClass, false),
         sub: known ? `${p.stories} storey${Number(p.stories) > 1 ? "s" : ""} · ${Number(p.h)} m (inventory)` : "height unknown",
       });
     };

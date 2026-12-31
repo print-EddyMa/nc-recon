@@ -41,6 +41,17 @@ export const FEMA_HEX: Record<FemaClass, string> = {
 };
 export const NOT_ASSESSED_HEX = "#555555";
 
+/** Whether a level read from imagery may be shown as a building's damage
+ * level. Only wildfire has passed a test on buildings the model had not seen
+ * (words.rates_homes on the server). Everywhere else imagery only says where
+ * to look first: "damage signs" or none, drawn in the Minor and No damage
+ * colours and never named as levels. */
+export const ratesHomes = (hazards?: string[] | null) => !!hazards?.includes("wildfire");
+export const hasSigns = (l: FemaClass | null | undefined) => l === "minor" || l === "major" || l === "destroyed";
+export const shownLevel = (l: FemaClass | null | undefined, rates: boolean): FemaClass | null =>
+  !l ? null : rates ? l : hasSigns(l) ? "minor" : "no_damage";
+export const shownLabel = (l: FemaClass, rates: boolean) => (rates ? FEMA_LABEL[l] : hasSigns(l) ? "Damage signs" : "No damage signs");
+
 export interface Evidence {
   id: string;
   available: boolean;
@@ -138,6 +149,7 @@ export type OpsAreaSummary = Pick<
   | "warnings"
 > & {
   id: string;
+  hazards?: string[];
   /** [west, south, east, north] of the assessed structures */
   bbox?: [number, number, number, number] | null;
 };

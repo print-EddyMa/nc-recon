@@ -161,6 +161,8 @@ def meta():
 
 @router.get("/areas")
 def areas():
+    from .disseminate.ida import _hazards
+
     out = []
     if os.path.isdir(OPS_OUT):
         for f in sorted(os.listdir(OPS_OUT)):
@@ -172,7 +174,7 @@ def areas():
             out.append({k: p.get(k) for k in (
                 "run_id", "generated_utc", "event", "aoi", "counts", "expected_counts",
                 "expected_counts_80pct", "n_structures", "n_needs_review", "not_assessed",
-                "calibration", "warnings", "pair_context")} | {"id": f[:-8], "bbox": _bbox(f[:-8])})
+                "calibration", "warnings", "pair_context")} | {"id": f[:-8], "bbox": _bbox(f[:-8]), "hazards": _hazards(fc, None)})
     return out
 
 
@@ -621,19 +623,25 @@ def export_zip(area: str, request: Request, authorization: str | None = Header(d
 @router.get("/areas/{area}/ida.zip")
 def ida_zip(area: str, request: Request, authorization: str | None = Header(default=None)):
     """Initial damage assessment packet in FEMA's PDA formats (disseminate/ida.py)."""
+    from . import survey
+    from .auth import principal
     from .disseminate import ida
 
     _responder(request, authorization)  # IA rows carry street addresses
     _load(area)
     audit.record("ida_packet", request, area)
-    try:
-        out = ida.build(_area(area))
-    except ValueError as ex:
-        raise HTTPException(409, str(ex)) from ex
+    keyed = principal(authorization) is not None
     buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(os.listdir(out["dir"])):
-            z.write(os.path.join(out["dir"], f), f)
+    with tempfile.TemporaryDirectory() as d:         # its own folder: two people asking at once must not share one
+        try:
+            ida.build(_area(area), d, survey.calls_for(area) if keyed else None)
+        except ValueError as ex:
+            raise HTTPException(409, str(ex)) from ex
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in sorted(os.listdir(d)):
+                z.write(os.path.join(d, f), f)
+            for f, text in survey.for_packet(area, homes=keyed).items():
+                z.writestr(f, text)
     return Response(buf.getvalue(), media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="ncrecon-{area}-ida.zip"'})
 

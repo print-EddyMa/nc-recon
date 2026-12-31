@@ -68,10 +68,10 @@ def add_home(dist: str) -> None:
     # search engines: crawl rules (the API paths stay out) and the page list
     for f in ("robots.txt", "sitemap.xml"):
         shutil.copy(os.path.join(SITE, f), dist)
-    # the demo video page (/video/): its mp4 is built locally and git-ignored
-    vid = os.path.join(SITE, "video")
-    if os.path.isdir(vid):
-        shutil.copytree(vid, os.path.join(dist, "video"), dirs_exist_ok=True)
+    # the film (/film/) and the longer demo (/video/): their mp4s are built locally and git-ignored
+    for d in ("film", "video"):
+        if os.path.isdir(os.path.join(SITE, d)):
+            shutil.copytree(os.path.join(SITE, d), os.path.join(dist, d), dirs_exist_ok=True)
     # the looping app clips on the home page's Before / During / After cards
     # and the pictures of its drawings (site/assets/home_art.py)
     for d in ("clips", "home"):
@@ -110,13 +110,13 @@ def write_headers(dist: str) -> None:
     # the app's strict policy goes on the app document
     for path in ("/app/", "/app/index.html"):
         lines += [path, f"  Content-Security-Policy: {csp}"]
-    # the home page and the video page run only their own inline scripts (by
+    # the home page and the film pages run only their own inline scripts (by
     # hash) and load only this site, plus Bing's news thumbnails on the home page
-    for folder, paths in ((dist, ("/", "/index.html")), (os.path.join(dist, "video"), ("/video/", "/video/index.html"))):
+    for folder, paths in ((dist, ("/", "/index.html")), *((os.path.join(dist, d), (f"/{d}/", f"/{d}/index.html")) for d in ("film", "video"))):
         if not os.path.exists(os.path.join(folder, "index.html")):
             continue
         hashes = " ".join(guard.inline_script_hashes(folder))
-        # Cloudflare Web Analytics, which Cloudflare adds to pages itself, may run on these two only
+        # Cloudflare Web Analytics, which Cloudflare adds to pages itself, may run on these only
         page = ("default-src 'self'; script-src 'self' https://static.cloudflareinsights.com " + hashes + "; style-src 'self' 'unsafe-inline'; "
                 "font-src 'self'; img-src 'self' data:" + (" https://www.bing.com" if folder == dist else "") +
                 "; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
@@ -133,6 +133,11 @@ def write_wrangler(out: str, api: str) -> None:
     secret is a Worker secret (wrangler secret put), never written here."""
     import json
 
+    # the asset server does not tell the Worker a file's size, and a film cannot
+    # be sent in pieces without it
+    dist = os.path.join(out, "dist")
+    films = {"/" + os.path.relpath(os.path.join(r, f), dist): os.path.getsize(os.path.join(r, f))
+             for r, _, fs in sorted(os.walk(dist)) for f in sorted(fs) if f.endswith(".mp4")}
     cfg = {
         "name": os.environ.get("NCR_WORKER_NAME", "ncrecon"),
         "main": os.path.join(ROOT, "deploy", "cloudflare", "worker.js"),
@@ -142,7 +147,7 @@ def write_wrangler(out: str, api: str) -> None:
                    for d in os.environ.get("NCR_SITE_DOMAINS", "ncrecon.com,www.ncrecon.com").split(",") if d],
         # every request goes through the Worker: www redirect, API proxy, then assets
         "assets": {"directory": "./dist", "binding": "ASSETS", "run_worker_first": True},
-        "vars": {"NCR_API_ORIGIN": api.rstrip("/")},
+        "vars": {"NCR_API_ORIGIN": api.rstrip("/"), "NCR_FILMS": films},
         "observability": {"enabled": True},
     }
     # Workers VPC: the server is reached through the tunnel with no public address
@@ -150,7 +155,7 @@ def write_wrangler(out: str, api: str) -> None:
     if vpc:
         port = os.environ.get("NCR_LIVE_PORT", "8100")
         cfg["vpc_services"] = [{"binding": "API", "service_id": vpc}]
-        cfg["vars"] = {"NCR_VPC_ORIGIN": f"http://127.0.0.1:{port}"}
+        cfg["vars"] = {"NCR_VPC_ORIGIN": f"http://127.0.0.1:{port}", "NCR_FILMS": films}
     with open(os.path.join(out, "wrangler.jsonc"), "w") as fh:
         json.dump(cfg, fh, indent=2)
 

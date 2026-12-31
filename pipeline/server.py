@@ -43,6 +43,7 @@ import time
 import urllib.request
 import uuid
 from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -111,6 +112,9 @@ def _load_shared() -> None:
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    from anyio import to_thread
+
+    to_thread.current_default_thread_limiter().total_tokens = guard.THREADS   # see guard.Reserve
     _load_shared()
     _recover_after_restart()
     # recent-event suggestions take ~30 s cold; fetch them now (never offline or under test)
@@ -149,12 +153,14 @@ app.include_router(sitbrief_router)
 app.include_router(checks_router)
 app.include_router(owner_router)
 app.include_router(county_router)
+app.include_router(__import__("terratriage.ops.count_api", fromlist=["router"]).router)  # damage counts
 app.include_router(__import__("terratriage.ops.corpus_api", fromlist=["router"]).router)  # history-and-benchmark corpus
 app.include_router(__import__("terratriage.ops.alphaearth_api", fromlist=["router"]).router)  # AlphaEarth change layer
 app.include_router(__import__("terratriage.ops.suggestions_api", fromlist=["router"]).router)  # recent-event suggestions
 app.include_router(__import__("terratriage.ops.disasters_api", fromlist=["router"]).router)  # past disasters
 app.include_router(__import__("terratriage.ops.geocode_api", fromlist=["router"]).router)  # place and address search
 app.add_middleware(guard.BodyLimit)
+app.add_middleware(guard.Reserve)
 
 
 @app.middleware("http")
@@ -207,7 +213,7 @@ def _recover_after_restart() -> None:
         lost = restore()
         if lost:
             print(f"[server] {len(lost)} assessment job(s) were interrupted by the restart: marked lost")
-        pruned = prune_orphans()
+        pruned = prune_orphans(lost)
         if pruned:
             print(f"[server] pruned unfinished operational areas: {pruned}")
     except Exception as ex:  # noqa: BLE001
@@ -364,45 +370,59 @@ def feed_camera(cam: str):
     return Response(content=body, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=60"})
 
 
+# One fetch per feed at a time, off the request threads. A source that hangs
+# costs one worker here, never a visitor's request and never a crew's.
+_FEED_WAIT_S = 8.0        # the longest anyone waits for a feed nobody has fetched yet
+_FEED_REST_S = 60.0       # after a failure, leave the source alone this long
+_FEED_POOL = ThreadPoolExecutor(max_workers=len(_COMPOSED_TTL) + len(_FEEDS) + 1, thread_name_prefix="feed")
+_FEED_NOW: dict[str, Future] = {}
+_FEED_FAILED: dict[str, float] = {}
+_FEED_LOCK = threading.Lock()
+
+
+def _fetch_feed(name: str) -> None:
+    try:
+        if name in _COMPOSED_TTL:
+            body, ctype = _composed(name), "application/geo+json"
+        else:
+            req = urllib.request.Request(_FEEDS[name][0], headers={"User-Agent": _FEED_UA, "Accept": "application/geo+json, application/json"})
+            with urllib.request.urlopen(req, timeout=20) as r:  # noqa: S310 (fixed whitelist)
+                body, ctype = r.read(), r.headers.get("Content-Type", "application/json")
+        _FEED_CACHE[name] = (time.time(), body, ctype)
+        _FEED_FAILED.pop(name, None)
+    except Exception as ex:  # noqa: BLE001
+        _FEED_FAILED[name] = time.time()
+        print(f"[server] feed {name} failed: {str(ex)[:200]}")
+    finally:
+        with _FEED_LOCK:
+            _FEED_NOW.pop(name, None)
+
+
 @app.get("/feed/{name}")
 def feed(name: str):
-    if name in _COMPOSED_TTL:
-        hit = _FEED_CACHE.get(name)
-        if hit and time.time() - hit[0] < _COMPOSED_TTL[name]:
-            return Response(content=hit[1], media_type=hit[2])
-        try:
-            body = _composed(name)
-            _FEED_CACHE[name] = (time.time(), body, "application/geo+json")
-            return Response(content=body, media_type="application/geo+json")
-        except Exception as ex:  # noqa: BLE001
-            if hit:
-                return Response(content=hit[1], media_type=hit[2], headers={"X-Stale": "1"})
-            print(f"[server] composed feed {name} failed, no cache: {ex}")
-            return Response(content=b"{}", media_type="application/json", headers={"X-Stale": "miss"})
-    spec = _FEEDS.get(name)
-    if not spec:
+    ttl = _COMPOSED_TTL.get(name) or (_FEEDS[name][1] if name in _FEEDS else None)
+    if ttl is None:
         raise HTTPException(404, "unknown feed")
-    url, ttl = spec
     hit = _FEED_CACHE.get(name)
     if hit and time.time() - hit[0] < ttl:
         return Response(content=hit[1], media_type=hit[2])
-    try:
-        req = urllib.request.Request(
-            url,
-            headers={"User-Agent": _FEED_UA, "Accept": "application/geo+json, application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=20) as r:  # noqa: S310 (fixed whitelist)
-            body = r.read()
-            ctype = r.headers.get("Content-Type", "application/json")
-        _FEED_CACHE[name] = (time.time(), body, ctype)
-        return Response(content=body, media_type=ctype)
-    except Exception as ex:  # noqa: BLE001
-        if hit:  # serve the last good copy rather than fail
-            return Response(content=hit[1], media_type=hit[2], headers={"X-Stale": "1"})
-        # nothing cached yet: hand back an empty-but-valid body (200) so the
-        # browser stays quiet and falls through to its committed snapshot
-        print(f"[server] feed {name} upstream failed, no cache: {ex}")
-        return Response(content=b"{}", media_type="application/json", headers={"X-Stale": "miss"})
+    if time.time() - _FEED_FAILED.get(name, 0) > _FEED_REST_S:
+        with _FEED_LOCK:
+            job = _FEED_NOW.get(name)
+            if job is None:
+                job = _FEED_NOW[name] = _FEED_POOL.submit(_fetch_feed, name)
+        # with an old copy a short wait, then the old copy, marked; the fetch goes on and the next visitor gets it
+        try:
+            job.result(timeout=2.0 if hit else _FEED_WAIT_S)
+        except TimeoutError:
+            pass
+        now = _FEED_CACHE.get(name)
+        if now and now is not hit:
+            return Response(content=now[1], media_type=now[2])
+    if hit:  # the last good copy rather than nothing, and it says so
+        return Response(content=hit[1], media_type=hit[2], headers={"X-Stale": "1"})
+    # nothing yet: an empty but valid body, so the browser uses its saved snapshot
+    return Response(content=b"{}", media_type="application/json", headers={"X-Stale": "miss"})
 
 
 @app.get("/events")

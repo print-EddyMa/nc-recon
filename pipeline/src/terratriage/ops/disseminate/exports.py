@@ -128,9 +128,10 @@ def state_name(fc: dict[str, Any]) -> str:
     return STATES.get(st.upper(), st)
 
 
-def fema_ia_rows(fc: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[list[dict], list[dict], int]:
+def fema_ia_rows(fc: dict[str, Any], rows: list[dict[str, Any]], remote: bool = True) -> tuple[list[dict], list[dict], int]:
     """Residential rows in FEMA's IA survey layout (see FEMA_IA_NOTE), verify-first
-    then most severe, with matching point features; plus how many non-homes were left out."""
+    then most severe, with matching point features; plus how many non-homes were left out.
+    `remote` False (words.rates_homes): the damage level stays blank until a person has seen the home."""
     from ..analyze.fema_reference import zip_of
 
     run = fc["properties"]
@@ -139,7 +140,7 @@ def fema_ia_rows(fc: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[list[d
     aoi = run.get("aoi") or {}
     generated = run.get("generated_utc") or utc_now()
     event_type = _event_type(ev.get("name") or "")
-    out_rows, feats, skipped = [], [], 0
+    out_rows, feats, skipped, rank = [], [], 0, []
     for f, row in zip(fc["features"], rows):
         p = f["properties"]
         dwelling = _dwelling(p)
@@ -148,14 +149,20 @@ def fema_ia_rows(fc: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[list[d
             continue
         field_lvl = p.get("field_level")
         fr = p.get("field_report") or {}
-        lvl = field_lvl or p.get("damage_level")
+        seen_by_model = p.get("damage_level")
+        lvl = field_lvl or (seen_by_model if remote else None)
         fema = p.get("fema") or {}
         probs = p.get("damage_probs") or {}
         if field_lvl:
-            remote = p.get("damage_level")
-            narrative = (f"Field assessed by {fr.get('by') or 'an inspector'} on {(fr.get('utc') or '')[:10]} "
-                         f"(NC Recon field report {fr.get('report_id')}, with photo); the remote call from imagery was "
-                         f"{FEMA_LABEL.get(remote, remote) if remote else 'not made'}.")
+            how = (f"NC Recon field report {fr.get('report_id')}, with photo" if fr.get("report_id") else "a visit for the damage count")
+            narrative = f"Field assessed by {fr.get('by') or 'an inspector'} on {(fr.get('utc') or '')[:10]} ({how})."
+            if remote and seen_by_model:
+                narrative += f" The remote call from imagery was {FEMA_LABEL.get(seen_by_model, seen_by_model)}."
+        elif seen_by_model and not remote:
+            signs = seen_by_model in ("minor", "major", "destroyed")
+            narrative = (f"Not rated. {'Damage signs' if signs else 'No damage signs'} in imagery dated "
+                         f"{words.dates(fema.get('IMG_DATE') or fema.get('IMG_DATE_RANGE'))}. Imagery has not been shown to rate homes "
+                         "for this hazard, so the level is left for the field team.")
         elif lvl:
             narrative = (f"Remote assessment by NC Recon from imagery dated "
                          f"{words.dates(fema.get('IMG_DATE') or fema.get('IMG_DATE_RANGE'))}; "
@@ -187,23 +194,26 @@ def fema_ia_rows(fc: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[list[d
             "date_and_time_of_assessment": fr.get("utc") if field_lvl else generated,
             "ncr_id": p["ncr_id"],
             "ncr_assessment_type": "Field" if field_lvl else (fema.get("ASMT_TYPE") or ("Remote Sensing" if lvl else "Unknown")),
-            "ncr_probability": None if field_lvl else (round(probs.get(lvl) or 0, 3) if lvl else None),
+            "ncr_probability": None if field_lvl or not lvl else (round(probs.get(lvl) or 0, 3) if lvl else None),
             "ncr_needs_review": "yes" if p.get("needs_review") and not field_lvl else "no",
             "ncr_usng_10m": p.get("usng_10m"),
             "ncr_lat": row["lat"], "ncr_lon": row["lon"],
         }
         out_rows.append(out)
+        rank.append(IA_LEVEL.get(field_lvl or seen_by_model, ""))
         feats.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [row["lon"], row["lat"]]},
                       "properties": out})
     # verify-first rows first, then most severe, so a field team can work down the list
     order = {"destroyed": 0, "major": 1, "minor": 2, "affected": 3, "unaffected": 4, "": 5}
     idx = sorted(range(len(out_rows)), key=lambda i: (out_rows[i]["ncr_needs_review"] != "yes",
-                                                      order.get(out_rows[i]["level_of_damage_assessed"], 5)))
+                                                      order.get(rank[i], 5)))
     return [out_rows[i] for i in idx], [feats[i] for i in idx], skipped
 
 
 def _fema_ia(area: str, fc: dict[str, Any], rows: list[dict[str, Any]], d: str) -> tuple[str, str, int]:
-    out_rows, feats, skipped = fema_ia_rows(fc, rows)
+    from .ida import _hazards
+
+    out_rows, feats, skipped = fema_ia_rows(fc, rows, words.rates_homes(_hazards(fc, None)))
     cols = list(FEMA_IA_FIELDS) + ["ncr_id", "ncr_assessment_type", "ncr_probability", "ncr_needs_review",
                                    "ncr_usng_10m", "ncr_lat", "ncr_lon"]
     csv_path = os.path.join(d, f"{area}_fema_ia.csv")

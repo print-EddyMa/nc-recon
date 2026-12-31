@@ -205,6 +205,13 @@ def record(area: str, ncr_id: str) -> dict[str, Any]:
             hazards = ((json.load(fh).get("summary") or {}).get("hazards")) or []
     lvl = p.get("damage_level")
     probs = p.get("damage_probs") or {}
+    from .disseminate import words
+    from .disseminate.ida import _hazards
+
+    signs = None
+    if lvl and not words.rates_homes(_hazards(fc, {"summary": {"hazards": hazards}})):
+        signs = lvl in words.SIGNS                   # no level is claimed from imagery after a flood
+        lvl, probs = None, {}
     people = truth.consensus(area).get(ncr_id) or {}
     confirmed = people.get("status") == "verified"
     return {
@@ -212,7 +219,8 @@ def record(area: str, ncr_id: str) -> dict[str, Any]:
         "lon": p["centroid"][0], "lat": p["centroid"][1],
         "event": ev.get("name"), "declarations": ev.get("declarations") or [],
         "county": aoi.get("county"), "state": state_name(fc),
-        "level": lvl, "level_label": FEMA_LABEL.get(lvl, "Not assessed") if lvl else "Not assessed",
+        "level": lvl, "level_label": FEMA_LABEL.get(lvl, "Not assessed") if lvl else
+        "Not assessed" if signs is None else "Damage signs seen" if signs else "No damage signs seen",
         "probability": round(probs.get(lvl) or 0, 3) if lvl else None,
         "probs": {FEMA_LABEL[c]: round(probs.get(c) or 0, 3) for c in FEMA} if probs else {},
         "needs_review": bool(p.get("needs_review")),
@@ -370,6 +378,16 @@ def nearby(area: str, lon: float, lat: float) -> dict[str, Any]:
                         "Ask your county emergency management office, or a legal aid group that can send you "
                         "a private record for your own home."}
     n = len(assessed)
+    size = "8 to 20" if n <= 20 else ("21 to 60" if n <= 60 else "more than 60")
+    from .disseminate import words
+    from .disseminate.ida import _hazards
+
+    if not words.rates_homes(_hazards(fc, None)):    # after a flood: signs seen from above, never how bad
+        band = _band(sum(p.get("damage_level") in words.SIGNS for p in assessed) / n)
+        return {**base, "answer": "banded", "any_damage_band": band, "buildings_band": size,
+                "text": f"{band.capitalize()} buildings within about {int(BLOCK_RADIUS_M)} m show damage signs from above.",
+                "note": "Damage of this kind is hard to see from above, so this is a hint about the area and says nothing "
+                        "about any one home. Take your own photos, and report damage to your county."}
     severe = sum((p["damage_probs"].get("major") or 0) + (p["damage_probs"].get("destroyed") or 0) for p in assessed) / n
     anyd = sum(1 - (p["damage_probs"].get("no_damage") or 0) for p in assessed) / n
     sb, ab = _band(severe), _band(anyd)
@@ -383,6 +401,6 @@ def nearby(area: str, lon: float, lat: float) -> dict[str, Any]:
     else:
         text = f"Few buildings within about {int(BLOCK_RADIUS_M)} m show damage from above."
     return {**base, "answer": "banded", "severe_band": sb, "any_damage_band": ab, "buildings_band":
-            "8 to 20" if n <= 20 else ("21 to 60" if n <= 60 else "more than 60"), "text": text,
+            size, "text": text,
             "note": "From imagery, for the buildings around this place, not for any one home. It cannot tell you "
                     "about your own home: for that, ask for a private record."}

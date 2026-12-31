@@ -20,7 +20,7 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 JS = r"""
 import puppeteer from "puppeteer-core";
 import { spawn } from "node:child_process";
-const [,, html, mode, arg, fps, out, name, vw, vh, sub] = process.argv;
+const [,, html, mode, arg, fps, out, name, vw, vh, sub, from, to] = process.argv;
 let browser, page;
 async function open() {            // also used to start over when Chrome wedges mid-render
   browser = await puppeteer.launch({ executablePath: CHROME_PATH, headless: true,
@@ -45,17 +45,17 @@ if (mode === "check") {           // every slam cue, at its midpoint: does the t
 } else if (mode === "stills") {
   for (const t of arg.split(",").map(Number)) {
     await page.evaluate(t => window.render(t), t);
-    await page.screenshot({ path: `${out}/still_${name}_${t.toFixed(1)}.png`, omitBackground: true });
+    await page.screenshot({ path: `${out}/still_${name}_${t.toFixed(2).replace(/0$/, "")}.png`, omitBackground: true });
   }
 } else {
-  const n = Math.round(dur * +fps * +sub);
+  const n = Math.round((+to || dur) * +fps * +sub), n0 = Math.round(+from * +fps * +sub);
   // a sub-frame count above 1 renders that many steps per output frame and blends the first
   // 3 of every 5, a 216 degree shutter, so anything that moves fast gets real motion blur
   const blur = +sub > 1 ? ["-vf", `tmix=frames=${Math.ceil(+sub * 0.6)},select='eq(mod(n\\,${sub})\\,${Math.ceil(+sub * 0.6) - 1})',setpts=N/(${fps}*TB)`, "-r", fps] : [];
   const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(+fps * +sub), "-i", "-", ...blur,
     "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out + "/" + name],
     { stdio: ["pipe", "inherit", "inherit"] });
-  for (let f = 0; f < n; f++) {
+  for (let f = n0; f < n; f++) {
     let buf = null;                  // a screenshot can stall in headless Chrome: wait 15 s, ask again, then restart the browser and carry on
     for (let tries = 0; !buf && tries < 8; tries++) {
       const go = (async () => { await page.evaluate(t => window.render(t), f / (+fps * +sub)); return page.screenshot({ type: "jpeg", quality: 94 }); })().catch(() => null);
@@ -84,9 +84,11 @@ def main() -> None:
     ap.add_argument("--h", default="1080")
     ap.add_argument("--sub", default="1")
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--from", dest="start", default="0", help="first second, to render a long film in parts")
+    ap.add_argument("--to", default="0", help="last second; 0 is the end")
     a = ap.parse_args()
     os.makedirs(BUILD, exist_ok=True)
-    js = os.path.join(BUILD, "render.mjs")
+    js = os.path.join(BUILD, f"render_{os.getpid()}.mjs")
     with open(js, "w", encoding="utf-8") as fh:
         fh.write(JS.replace("CHROME_PATH", repr(CHROME)))
     # resolve puppeteer-core from the web app's node_modules
@@ -94,7 +96,7 @@ def main() -> None:
     if not os.path.exists(link):
         os.symlink(os.path.join(ROOT, "web", "node_modules"), link)
     mode, arg = ("stills", a.stills) if a.stills else ("check", "") if a.check else ("film", "")
-    subprocess.run(["node", js, os.path.join(BUILD, a.html), mode, arg, a.fps, BUILD, a.out, a.w, a.h, a.sub], check=True)
+    subprocess.run(["node", js, os.path.join(BUILD, a.html), mode, arg, a.fps, BUILD, a.out, a.w, a.h, a.sub, a.start, a.to], check=True)
 
 
 if __name__ == "__main__":

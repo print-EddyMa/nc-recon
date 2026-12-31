@@ -120,7 +120,8 @@ LIMITER = RateLimiter()
 # run the queue, fill the disk or spend the AI budget over an afternoon.
 # Override with NCR_PUBLIC_DAILY_<KIND>="per,total".
 PUBLIC_DAILY = {"assess": (6, 30), "event": (8, 40), "ai": (15, 80), "report": (60, 600),
-                "baseline": (6, 40), "label": (400, 4000), "recovery": (200, 2000)}
+                "baseline": (6, 40), "label": (400, 4000), "recovery": (200, 2000),
+                "count": (20, 200), "visit": (2000, 20000)}
 _daily: dict[tuple[str, str, str], int] = {}
 _daily_lock = threading.Lock()
 
@@ -164,6 +165,8 @@ class BodyLimit:
             return await self.app(scope, receive, send)
         h = {k.lower(): v for k, v in scope.get("headers") or []}
         cap = self.upload if h.get(b"content-type", b"").startswith(b"multipart/form-data") else self.other
+        if str(scope.get("path") or "").startswith("/ops/count"):   # a list of reported homes, or a file of crew results
+            cap = max(cap, 9 * 1024 * 1024)
         try:
             declared = int(h.get(b"content-length", b"0"))
         except ValueError:
@@ -205,6 +208,59 @@ class BodyLimit:
         await send({"type": "http.response.body", "body": body})
 
 
+THREADS = 100            # requests the server works on at once
+OTHERS = 64              # of those, the most that anything but crew work may hold
+
+
+def crew_work(path: str) -> bool:
+    """What a crew in the field, or the person running a count, cannot do
+    without. None of these waits on an outside source."""
+    if path in ("/health", "/ops/me") or path.startswith("/ops/field/reports"):
+        return True
+    return path.startswith("/ops/count/") and path != "/ops/count/preview" and not path.endswith((".html", ".zip"))
+
+
+class Reserve:
+    """ASGI: keep room for crews. When federal sites hang, everyone looking at
+    the map ends up waiting inside the server; without this they fill it, and
+    no crew can save a result."""
+
+    def __init__(self, app, others: int = OTHERS, wait_s: float = 10.0) -> None:
+        self.app, self.others, self.wait_s = app, others, wait_s
+        self._room = None
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or crew_work(str(scope.get("path") or "")):
+            return await self.app(scope, receive, send)
+        import asyncio
+
+        if self._room is None or self._loop is not asyncio.get_running_loop():
+            self._loop, self._room = asyncio.get_running_loop(), asyncio.Semaphore(self.others)
+        room = self._room
+        try:
+            await asyncio.wait_for(room.acquire(), self.wait_s)
+        except TimeoutError:
+            body = b'{"detail":"the server is busy, try again in a moment"}'
+            await send({"type": "http.response.start", "status": 503,
+                        "headers": [(b"content-type", b"application/json"), (b"retry-after", b"10"), (b"cache-control", b"no-store"),
+                                    (b"content-length", str(len(body)).encode())]})
+            return await send({"type": "http.response.body", "body": body})
+        held = True
+
+        async def out(m):                    # the work is done once the answer starts; a slow reader holds nothing
+            nonlocal held
+            if held and m["type"] == "http.response.start":
+                held = False
+                room.release()
+            await send(m)
+
+        try:
+            await self.app(scope, receive, out)
+        finally:
+            if held:
+                room.release()
+
+
 class _TooLarge(Exception):
     pass
 
@@ -219,7 +275,7 @@ def limit_for(method: str, path: str) -> tuple[str, int]:
     if _upstream(path) or (path.startswith("/ops/areas/") and (path.endswith("/opera") or (
             method == "POST" and path.endswith("/alphaearth")))):
         return "upstream", UPSTREAM_PER_MIN
-    if path.endswith((".zip", "/brief.html")):
+    if path.endswith((".zip", "/brief.html", "/list.html", "/import")):
         return "heavy", HEAVY_PER_MIN
     if path.startswith("/ops/disasters/"):   # one parquet read, sometimes one outside call
         return "lookup", LOOKUP_PER_MIN
@@ -229,7 +285,8 @@ def limit_for(method: str, path: str) -> tuple[str, int]:
         return "lookup", LOOKUP_PER_MIN
     if path in ("/ops/lookup", "/ops/owner/chip", "/ops/field/public") or path.startswith("/ops/owner/record"):
         return "lookup", LOOKUP_PER_MIN
-    if method == "POST" and path == "/ops/field/reports":
+    # results from phones: a whole county's crews can share one address
+    if method == "POST" and (path == "/ops/field/reports" or (path.startswith("/ops/count/") and path.endswith("/visits"))):
         return "field", FIELD_PER_MIN
     if method in ("POST", "PUT", "PATCH", "DELETE"):
         return "write", WRITE_PER_MIN

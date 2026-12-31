@@ -80,14 +80,32 @@ def test_state_comes_from_the_declaration():
     assert exports.state_name({"properties": {}}) == ""
 
 
+def _wildfire(area):
+    p = area / "t.response.json"
+    d = json.loads(p.read_text())
+    d["summary"]["hazards"] = ["wildfire"]
+    p.write_text(json.dumps(d))
+
+
+def test_after_a_flood_only_people_rate_homes(area):
+    out = ida.build("t")
+    lv = out["levels"]
+    assert (lv["destroyed"], lv["major"], lv["not_assessed"]) == (0, 0, 4) and "no better than chance" in out["validation"]
+    html = open(out["files"]["narrative"], encoding="utf-8").read()
+    assert "People have rated 0 of 4 homes" in html and "damage signs at 2 of the homes" in html
+    assert "expected Major or" not in html and "Expected homes" not in html and "people expected displaced" not in html
+    out = ida.build("t", visits={"s1": {"level": "major", "at": "2026-10-10T12:00:00Z"}})
+    assert out["levels"]["major"] == 1 and "People have rated 1 of 4 homes" in open(out["files"]["narrative"], encoding="utf-8").read()
+
+
 def test_packet_counts_access_and_files(area):
+    _wildfire(area)
     out = ida.build("t")
     assert set(out["files"]) >= {"xlsx", "narrative", "readme"}
     assert out["homes"] == 4                                  # the shop is left out
     lv = out["levels"]
     assert (lv["destroyed"], lv["major"], lv["affected"], lv["unaffected"]) == (1, 1, 1, 1)
     assert out["inaccessible"] == 1
-    assert "no better than chance" in out["validation"]
     with zipfile.ZipFile(out["files"]["xlsx"]) as z:
         wb = ET.fromstring(z.read("xl/workbook.xml"))
         names = [s.get("name") for s in wb.find("s:sheets", NS)]

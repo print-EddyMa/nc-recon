@@ -21,7 +21,7 @@ from .exports import COLORS
 
 
 
-def _svg_map(fc: dict, w: int = 640, h: int = 420) -> str:
+def _svg_map(fc: dict, w: int = 640, h: int = 420, levels: bool = True) -> str:
     pts = [f["properties"]["centroid"] for f in fc["features"]]
     if not pts:
         return '<p class="meta">No map: no structures were found in this area.</p>'
@@ -39,6 +39,8 @@ def _svg_map(fc: dict, w: int = 640, h: int = 420) -> str:
                    if f["properties"]["damage_level"] else -1)
     for f in order:
         p = f["properties"]
+        if not levels and p["damage_level"]:
+            p = {**p, "damage_level": "minor" if p["damage_level"] in words.SIGNS else "no_damage", "needs_review": False}
         cx = 10 + (p["centroid"][0] - x0) * kx * s
         cy = h - 10 - (p["centroid"][1] - y0) * s
         col = COLORS.get(p["damage_level"], COLORS[None])
@@ -75,6 +77,15 @@ def brief(area: str, out_dir: str | None = None) -> str:
     bluf = (f"{where}: about <b>{round(sev)}</b> of {assessed:,} assessed "
             f"structures are likely Major or Destroyed (80% range {sev_lo} to {sev_hi}). "
             f"{P['n_needs_review']:,} calls still need a person to check them.")
+    from .ida import _hazards
+
+    hazards = _hazards(fc, None)
+    remote = words.rates_homes(hazards)
+    signs = sum(int((P.get("counts") or {}).get(c) or 0) for c in words.SIGNS)
+    if not remote:
+        bluf = (f"{where}: imagery shows damage signs at <b>{signs:,}</b> of {assessed:,} structures it could read. "
+                "That says where to look first. It is not a count of damage.")
+        imp = None               # people displaced follow from levels that are not given here
     if not fc["features"]:
         bluf = (f"{where}: <b>no structures</b> were found in this area in FEMA USA Structures, "
                 "OpenStreetMap or the USACE National Structure Inventory, so there is nothing to assess. "
@@ -87,9 +98,7 @@ def brief(area: str, out_dir: str | None = None) -> str:
                  f"{ua.get('structures', 0)} homes with about {round(ua.get('occupants_nsi', 0))} residents could not "
                  "be assessed."
                  + (" Seasonal homes are counted as occupied." if "UNADJUSTED" in imp["occupancy_adjustment"] else ""))
-    from .ida import _hazards
-
-    note = words.flood_note(_hazards(fc, None)) if fc["features"] else ""
+    note = "" if not fc["features"] else words.flood_note(hazards) or ("" if remote else words.LOOK_FIRST)
     rows = "".join(
         f'<tr><td><span class="sw" style="background:{COLORS[c]}"></span>{FEMA_LABEL[c]}</td>'
         f'<td class="n">{round(ec[c])}</td><td class="n">{" to ".join(map(str, rng.get(c, [])))}</td></tr>'
@@ -143,10 +152,10 @@ ul{{font:12px system-ui,sans-serif;padding-left:18px}}
 <div class="meta">{html.escape(P['event']['name'])} · {', '.join(P['event']['declarations'])} · {now}</div>
 <div class="disc">{html.escape(DISCLAIMER)}</div>
 <h2>Bottom line</h2><p class="bluf">{bluf}</p>{f"<p>{note}</p>" if note else ""}
-<h2>Map</h2>{_svg_map(fc)}
-<p class="meta">Each dot is a building at its most likely level. Dark dots were not assessed. A blue ring means a person should check it.</p>
-<h2>Structures by damage level</h2>
-<table><tr><th>Level</th><th class="n">Expected</th><th class="n">80% range</th></tr>{rows}</table>
+<h2>Map</h2>{_svg_map(fc, levels=remote)}
+<p class="meta">{"Each dot is a building at its most likely level. Dark dots were not assessed. A blue ring means a person should check it." if remote
+                 else "Orange dots are buildings with damage signs in imagery. Dark dots were not assessed."}</p>
+{'<h2>Structures by damage level</h2><table><tr><th>Level</th><th class="n">Expected</th><th class="n">80% range</th></tr>' + rows + "</table>" if remote else ""}
 {"<h2>People, highest need first</h2><table><tr><th>Census tract</th><th class='n'>Likely displaced</th><th class='n'>Social vulnerability (CDC)</th></tr>" + tracts + "</table><p class='meta'>For deciding where to look first, not who is eligible.</p>" if imp else ""}
 <h2>Limits of this assessment</h2><ul>{"".join(f"<li>{g}</li>" for g in gaps)}</ul>
 <h2>Sources</h2><ul>{"".join(f"<li>{s}</li>" for s in srcs)}</ul>
@@ -158,7 +167,8 @@ ul{{font:12px system-ui,sans-serif;padding-left:18px}}
         fh.write(doc)
     txt = [f"SITUATION BRIEF {name.upper()} {now}", DISCLAIMER,
            html.unescape(bluf.replace("<b>", "").replace("</b>", "")), *([note] if note else []),
-           "LEVELS (expected, 80% range): " + "; ".join(f"{FEMA_LABEL[c]} {round(ec[c])} ({' to '.join(map(str, rng.get(c, [])))})" for c in FEMA),
+           *(["LEVELS (expected, 80% range): " + "; ".join(f"{FEMA_LABEL[c]} {round(ec[c])} ({' to '.join(map(str, rng.get(c, [])))})" for c in FEMA)]
+             if remote else []),
            f"NEEDS REVIEW: {P['n_needs_review']}  NOT ASSESSED: {'unknown' if P['not_assessed'].get('inventory') == 'unavailable' else P['not_assessed']['total']}",
            f"REFERENCE {P['run_id']}"]
     with open(os.path.join(d, f"{area}_brief.txt"), "w", encoding="utf-8") as fh:

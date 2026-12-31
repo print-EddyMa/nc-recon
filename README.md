@@ -5,94 +5,144 @@
   </picture>
 </p>
 
-<p align="center"><b>Every building, after the disaster.</b><br>
-NC Recon calls the damage to every building from public imagery, lidar and field records, checks its own work, and tells search teams where to start.</p>
+<h3 align="center">How many homes did the storm wreck?<br>Visit a few hundred. Get a number you can defend.</h3>
 
 <p align="center">
-  <a href="https://ncrecon.com"><b>ncrecon.com</b></a> ·
   <a href="https://ncrecon.com/app/"><b>Open the app</b></a> ·
-  <a href="https://www.youtube.com/watch?v=NxaThnvTAm4">Video</a>
+  <a href="https://ncrecon.com">ncrecon.com</a> ·
+  <a href="docs/count/METHOD.md">How the count works</a>
 </p>
 
 <p align="center">
-  <img src="docs/media/hero.jpg" alt="The NC Recon scan ring crossing the Swannanoa valley after Hurricane Helene, buildings rising as they are read" width="100%">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-ff5a1f?style=flat-square" alt="Licence: Apache 2.0"></a>
+  <img src="https://img.shields.io/badge/API_keys-none_needed-2b2b2b?style=flat-square" alt="No API keys needed">
+  <img src="https://img.shields.io/badge/data-public-2b2b2b?style=flat-square" alt="Public data">
+  <img src="https://img.shields.io/badge/runs-on_a_laptop-2b2b2b?style=flat-square" alt="Runs on a laptop">
 </p>
-<p align="center"><sub>Swannanoa, North Carolina, after Hurricane Helene: 893 buildings read in 88 seconds on one laptop. Real terrain (USGS 3DEP) and imagery (NC OneMap).</sub></p>
+
+<p align="center">
+  <a href="#five-minutes-with-it"><img src="docs/media/drill.gif" alt="A flood drill in Boone, North Carolina. Crews' ratings fill the map wave by wave, the number narrows, and the sealed true answer is revealed inside the range" width="100%"></a>
+</p>
+<p align="center"><sub>A drill in Boone, North Carolina: real homes, made-up damage. After 231 visits the range was 120 to 199. Then the sealed answer was opened: 159.</sub></p>
+
+<p align="center">
+  <a href="#run-it">Run it</a> ·
+  <a href="#five-minutes-with-it">Five minutes with it</a> ·
+  <a href="#does-it-work">Does it work?</a> ·
+  <a href="#what-it-cannot-do">What it cannot do</a> ·
+  <a href="#where-the-data-comes-from">Data</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
+
+## Why this exists
+
+In September 2024 Hurricane Helene hit western North Carolina. In the days after
+a storm like that, a county has to tell the state how many homes are destroyed or
+have major damage. Most of them have not been seen yet. Count too low and help is
+asked for late. Count too high and it comes apart when FEMA checks.
+
+We first tried to answer it from the air. After a wildfire that
+held up in our one held-out test. After a flood it did not: from above, a house with four feet of water in it looks like a
+house. So we changed the question. **Imagery and flood maps say where to look.
+People at the door decide the number.**
+
+NC Recon picks which homes to visit, in an order nobody can steer, and turns the
+answers into one line an official can sign: *at least this many, best estimate,
+range, and how it was worked out.*
+
+## See it
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/media/app-conditions.jpg" alt="The map: live alerts, damage reports and rivers over flood stage across North Carolina"></td>
-    <td width="33%"><img src="docs/media/app-assess.jpg" alt="An assessed place: damage by level and the buildings that need a person"></td>
-    <td width="33%"><img src="docs/media/app-respond.jpg" alt="The response plan: lifelines, search order and landing sites"></td>
+    <td width="33%" valign="top"><img src="docs/media/app-map.jpg" alt="The live map of North Carolina with alerts, damage reports and rivers over flood stage"></td>
+    <td width="33%" valign="top" align="center"><img src="docs/media/app-crew.jpg" alt="A crew's visit list on a phone, with one button for each FEMA damage level" width="62%"></td>
+    <td width="33%" valign="top"><img src="docs/media/drill-cards.jpg" alt="Printed drill cards, each describing made-up damage at one home"></td>
   </tr>
   <tr>
-    <td><sub><b>One map.</b> North Carolina live, and one search for any place or past disaster.</sub></td>
-    <td><sub><b>Assess.</b> Every building, with the ones a person should check first.</sub></td>
-    <td><sub><b>Respond.</b> Lifelines, who is cut off, where to search first.</sub></td>
+    <td valign="top"><sub><b>One live map.</b> Alerts, damage reports, rivers over flood stage, shelters and road closures. One search for any town, address or past disaster.</sub></td>
+    <td valign="top"><sub><b>One tap per home.</b> Stops of four neighbours. Keeps working with no signal and sends later.</sub></td>
+    <td valign="top"><sub><b>Practise before the storm.</b> Print the cards, send people round a building, and see if the count finds the sealed answer.</sub></td>
   </tr>
 </table>
 
-Free during launch. Open source under the [Apache License 2.0](LICENSE).
-Pilots and questions: **ma.eddy.work@gmail.com**.
+## Run it
 
-> Decision support. Not an official FEMA or state emergency management damage
-> assessment. Verify on the ground.
+You need macOS or Linux, [Python 3.12 or newer](https://www.python.org/downloads/) and [Node 22 or newer](https://nodejs.org/). No keys, no account.
 
-## What it does
+```bash
+git clone --depth 1 https://github.com/print-EddyMa/nc-recon.git
+cd nc-recon
+./run.sh
+```
 
-* **Find.** The app opens on a live map of North Carolina: weather alerts,
-  damage reports, rivers over flood stage, open shelters. One search takes a
-  town, county, street address, coordinates, US National Grid reference, or any
-  federally declared disaster since 1954.
-* **Assess.** Type a FEMA disaster number. NC Recon reads the declaration, finds
-  before and after imagery for any US state, finds every building, and gives
-  each one of FEMA's five damage levels with a probability and the evidence
-  behind it. Flood, wind, wildfire, earthquake and landslide.
-* **Verify.** Uncertain and severe calls go to people, who judge them blind,
-  with Civil Air Patrol photos of the building.
-* **Respond.** Roads likely cut, people cut off, lifelines at risk,
-  landing-zone candidates and 1 km search sectors in US National Grid, as KML
-  for TAK and Google Earth.
-* **Export.** FEMA's damage survey fields, GeoPackage, File Geodatabase, KML,
-  CSV, a situation brief, and the state's initial damage assessment packet in
-  the formats FEMA's July 2025 PDA guide accepts.
-* **Share.** A private, expiring record of one building for a verified owner
-  (for a FEMA appeal or an insurer), a public "is my street OK?" check that
-  never shows one home, and the NC Recon Index of public counts per area.
-* **Self-check.** Every assessment checks itself and shows how much room each
-  check has left: every building accounted for, totals recounted a second way,
-  imagery dates, image alignment, model weights, landing zones against the
-  aircraft they are listed for. A failed check labels the exports; it never
-  blocks them. The idea and the margin maths come from
-  [Margin](https://github.com/print-EddyMa/margin).
-* **Brief.** The situation in six lines, every figure tied to a numbered piece
-  of evidence. Written by fixed rules by default; with an Anthropic API key on
-  the server, Claude can write it from area totals only, and code drops any
-  item whose numbers do not trace. The pattern comes from
-  [Canary](https://github.com/print-EddyMa/Canary).
-* **Watch.** Before the storm: NWS alerts, river forecasts and gauges, power,
-  shelters and road closures for North Carolina, with NASA satellite imagery.
-* **Offline (beta).** Carry an assessed area to a field laptop with no network.
+Open <http://127.0.0.1:8000>. The first run downloads about 250 MB, takes
+about 1 GB of disk, and took 81 seconds on our laptop. After that it starts in
+seconds. We test it on macOS with Python 3.13.
 
-## Results so far
+`./run.sh --models` adds the wildfire model. The flood and wind model is a separate
+[474 MB download](pipeline/weights/README.md). To put it on a server for
+a county, with sign-in, HTTPS and backups, see [DEPLOYMENT.md](docs/ops/DEPLOYMENT.md).
 
-* **Eaton fire, 2025 (wildfire model, held out):** of 2,246 buildings CAL FIRE
-  inspected, when NC Recon called a building Major or Destroyed the inspectors
-  agreed 95.7% of the time, and NC Recon found 94.2% of the ones they marked that
-  way. One run, rule fixed before it ran; the wildfire model alone, not the
-  whole system. Details: [`docs/model/MODEL_CARD.md`](docs/model/MODEL_CARD.md).
-* **Swannanoa, Hurricane Helene:** 893 buildings in 88 seconds on one laptop.
-  Flood is harder: water inside a house does not show from above, so NC Recon
-  found 15 of the 64 homes county search teams recorded as Major or
-  Destroyed, and every severe call goes to people before it counts.
-* **Barnardsville, Hurricane Helene (flood and landslide, one test):** of 390
-  buildings NC Recon called damaged, 44 were on the county's damage list, about
-  the same as chance, and it found 44 of the 108 that were. A flood model we
-  trained was right more often (13 of 30) but missed more, so by the rule set
-  before the test it makes no calls. It only points people to buildings worth a
-  second look. Details: [`docs/model/FLOOD_MODEL.md`](docs/model/FLOOD_MODEL.md).
+## Five minutes with it
 
-## Models
+1. Open the menu, then **Count damaged homes**.
+2. Choose **Around a place**, search a town you know, and change the distance until the list has about 200 homes. The first wave is then about 50 of them. Any place in the country works.
+3. Tick **This is a drill**, choose flood or wind, and press **Draw the drill**. The true number is now sealed.
+4. Press **Send the first wave**. Open the visit list in one tab and **Damage cards to print** in another, and rate each home from its card.
+5. Close the wave. You have a number and a range, and NC Recon tells you whether to send another wave or stop.
+6. Finish, and the sealed answer is opened. Did your range hold it?
+
+Then try the search on the map: `Hurricane Floyd`, `flood 2018`, or your own town. It knows federal disasters back to 1954.
+
+Your copy answers only to your own computer. To use it from phones, [put it on a server](docs/ops/DEPLOYMENT.md) or use [ncrecon.com/app](https://ncrecon.com/app/).
+
+## Does it work?
+
+**We replayed 153 past disasters it was never tuned on, and the range held the true
+number at least 9 times in 10**, counting the homes on the building list. The visits
+were simulated. The true numbers are FEMA's and CAL FIRE's own inspections. We wrote the pass
+mark down first, scored once, and published it: [the rule](docs/count/RULE.md),
+[the results](docs/count/METHOD.md#results), [the raw file](docs/count/holdout.json).
+
+| What we tested | What happened |
+|---|---|
+| The count, on 444 places in 153 disasters | Range held the truth in 94.8% to 98.7% of simulated counts. Median error of the estimate 5.5% to 10% |
+| The count, Helene, 30 North Carolina counties | Range held the truth in 96.7% of 180 simulated counts |
+| Wildfire imagery, Eaton fire 2025, 2,246 buildings held out | 95.7% of the buildings it called badly damaged were, and it found 94.2% of them ([model card](docs/model/MODEL_CARD.md)) |
+| **Flood imagery, Barnardsville after Helene** | **About as good as chance.** 44 of 390 calls were right ([what happened](docs/model/FLOOD_MODEL.md)). So after a flood, NC Recon gives no damage level or total from imagery |
+| Crash test: 20 crews sending at once, server killed mid-way | 160 of 160 homes kept, none changed, none twice |
+
+## What it cannot do
+
+- **It has never been used in a live disaster.** It is ready for a drill, or to run beside your usual process.
+- It counts only the homes on the list. In Swannanoa at least 15 of 93 badly damaged homes were missing from it.
+- It does not replace the list of damaged homes FEMA asks for. It tells you how long that list is likely to be, and where to go next.
+- If crews rate homes too high, the number is too high. It cannot see that.
+- Where under 3 homes in 100 are badly damaged, the range is wide or takes many hundreds of visits.
+
+NC Recon is decision support. It is not an official FEMA or state damage
+assessment, and neither has endorsed it.
+
+<details>
+<summary><b>Everything else it does</b></summary>
+
+<br>
+
+- **Assess.** Type a FEMA disaster number. It reads the declaration, finds before and after imagery, finds every building, and says which ones a person should look at first. Damage levels from imagery only after wildfire.
+- **Load your own records.** Survey123 and CrisisTrack exports, or results typed in from paper.
+- **Respond.** Roads likely cut, people cut off, lifelines at risk, landing-zone candidates and 1 km search sectors in US National Grid, as KML for TAK and Google Earth.
+- **Export.** FEMA's damage survey fields, GeoPackage, File Geodatabase, KML, CSV, a one-page statement, and the state's initial damage assessment packet.
+- **Field reports.** Photos and notes from a phone, kept when there is no signal.
+- **Check itself.** Every assessment recounts its totals a second way, checks imagery dates and alignment, and labels the exports if a check fails.
+- **Brief.** The situation in six lines, every figure tied to numbered evidence. Fixed rules by default. With an Anthropic key on the server, Claude can write it from area totals only, and code drops any line whose numbers do not trace.
+- **"Is my street OK?"** A public answer for an area that never shows one home.
+
+</details>
+
+<details>
+<summary><b>The models, and how far to trust each</b></summary>
+
+<br>
 
 | Model | What it does | Where it is used | How well it is known |
 |---|---|---|---|
@@ -104,9 +154,16 @@ Pilots and questions: **ma.eddy.work@gmail.com**.
 | **Fusion** | Combines the channels into a probability per level with an 80% interval, and routes uncertain and severe calls to people. | Every assessment | Probabilities are not yet calibrated on ground truth; ranges are wider than shown. |
 | **Claude** (optional) | Writes the area brief from area totals only; code traces every figure. | Brief, only if a key is set | Off by default; never sees addresses or single buildings. |
 
-## Data
+</details>
 
-Everything NC Recon reads is public. The main sources:
+## Where the data comes from
+
+Everything NC Recon reads is public.
+
+<details>
+<summary><b>The main sources</b></summary>
+
+<br>
 
 | Kind | Sources |
 |---|---|
@@ -118,86 +175,37 @@ Everything NC Recon reads is public. The main sources:
 | Live conditions | NASA GIBS (GOES-East, VIIRS, IMERG, SMAP, OPERA), NWS NEXRAD radar, NCDOT closures and cameras, NASA FIRMS (optional key) |
 | Field records for comparison | CAL FIRE damage inspections, FEMA damage assessments, Buncombe County search-team categories, UNCA NEMAC damage points |
 
-Every source with its endpoint, licence, datum and caveats: [`docs/ops/DATA_SOURCES.md`](docs/ops/DATA_SOURCES.md). Licences and attribution: [`LICENSES.md`](LICENSES.md).
+</details>
 
-## Get started
+Every source with its endpoint, licence and caveats: [DATA_SOURCES.md](docs/ops/DATA_SOURCES.md).
+**Costs:** none to run it yourself. The only optional keys are NASA FIRMS (fire
+detections, free) and Anthropic (the written brief, paid).
 
-### Try it live
+## Help make it better
 
-**[ncrecon.com/app](https://ncrecon.com/app/)** is the full app, open to everyone. It runs from the team's own computer
-behind Cloudflare ([`deploy/home/`](deploy/home/README.md)), so it can be offline at times.
+The most useful thing you can do is **run a drill with people who do damage
+assessment and tell us where it got in the way.** County emergency managers,
+CERT teams and fire departments: open a
+[drill report](https://github.com/print-EddyMa/nc-recon/issues/new/choose) or
+write to **ma.eddy.work@gmail.com**. It is free, and we will help you set it up.
 
-### Run it (one container, HTTPS, both models built in)
+Code, data sources and better flood ideas are welcome too: [CONTRIBUTING.md](CONTRIBUTING.md).
 
-```bash
-cp .env.example .env    # set TERRATRIAGE_TOKEN, NCR_OWNER_SECRET and NCR_DOMAIN
-docker compose up -d --build
-```
+## Find your way around
 
-The build downloads and checks both damage models: NC Recon's wildfire model and
-its encoder, and the general image model from this repo's
-[`model-general-v1`](https://github.com/print-EddyMa/nc-recon/releases/tag/model-general-v1) release.
-Open `https://<NCR_DOMAIN>/` and paste the token under **Sign in**. Full guide,
-security model and backups: [`docs/ops/DEPLOYMENT.md`](docs/ops/DEPLOYMENT.md).
+| | |
+|---|---|
+| [docs/count/METHOD.md](docs/count/METHOD.md) | How the number is made, tested, and where it is weak |
+| [docs/ops/OPERATIONS.md](docs/ops/OPERATIONS.md) | What to do on the day |
+| [docs/ops/DEPLOYMENT.md](docs/ops/DEPLOYMENT.md) | Servers, keys, backups |
+| [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) | How the parts fit together |
+| [MODEL_CARD.md](MODEL_CARD.md), [BIAS_AUDIT.md](BIAS_AUDIT.md) | The models and who they could fail |
+| `pipeline/` | Python: the server, the count, imagery, models and tests |
+| `web/` | React: the app, and the home page in `web/home` |
+| `deploy/` | The Cloudflare Worker and the live server |
 
-### Develop locally
+## Licence
 
-```bash
-# API and worker (Python 3.13)
-cd pipeline
-python3 -m venv .venv
-.venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch==2.13.0 torchvision==0.28.0   # Linux; on macOS plain pip is fine
-.venv/bin/pip install -r requirements-dev.txt
-PYTHONPATH=src .venv/bin/python -m terratriage.ops.model.fetch_encoder   # wildfire model encoder
-NCR_DEV_OPEN=1 .venv/bin/python server.py           # :8000, auth off (dev only)
-.venv/bin/python -m pytest tests -q                  # offline suite
-
-# web (Node 22)
-cd web
-npm install
-echo "VITE_API_URL=http://127.0.0.1:8000" > .env.development.local
-npm run dev                                          # :5173
-```
-
-The general image model (flood and wind) is a 474 MB download; locally, see
-[`pipeline/weights/README.md`](pipeline/weights/README.md). Without it NC Recon
-runs and says that channel is off.
-
-## Documentation
-
-* Launch checklist (ready, and what still needs a person): [`docs/LAUNCH.md`](docs/LAUNCH.md)
-* Event playbook: [`docs/ops/OPERATIONS.md`](docs/ops/OPERATIONS.md)
-* Deployment and configuration: [`docs/ops/DEPLOYMENT.md`](docs/ops/DEPLOYMENT.md); the live site: [`deploy/home/README.md`](deploy/home/README.md)
-* Any hazard, any state: [`docs/ops/ANY_HAZARD.md`](docs/ops/ANY_HAZARD.md)
-* Offline field packs: [`docs/ops/OFFLINE.md`](docs/ops/OFFLINE.md)
-* Response products: [`docs/response/README.md`](docs/response/README.md)
-* Verified ground truth: [`docs/truth/README.md`](docs/truth/README.md)
-* Models: [`docs/model/MODEL_CARD.md`](docs/model/MODEL_CARD.md), [`MODEL_CARD.md`](MODEL_CARD.md), [`BIAS_AUDIT.md`](BIAS_AUDIT.md)
-* Data sources and licences: [`docs/ops/DATA_SOURCES.md`](docs/ops/DATA_SOURCES.md), [`LICENSES.md`](LICENSES.md)
-* Design system: [`DESIGN.md`](DESIGN.md)
-
-## Layout
-
-```
-pipeline/
-  server.py                 FastAPI: /ops API, live feeds, serves the built web app
-  src/terratriage/ops/      plan, collect, process, analyze, disseminate, response, model, offline
-  config/                   events, hazards, context rules, crosswalks, FEMA damage matrix
-  tests/                    pytest (offline)
-web/                        React app: the map and its search, Field, and the pages in the menu; the home page in web/home
-deploy/                     Cloudflare Worker and the live server
-docs/                       operations, deployment, models, data
-```
-
-## Pricing
-
-Free during launch: every feature, self-hosted or as a pilot we run with you.
-Paid hosting and support will come later and will be announced well before
-anything changes. To request a pilot: **ma.eddy.work@gmail.com**.
-
-## Licence, data and security
-
-Code: Apache-2.0 ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)). NC Recon reads
-public data whose own terms travel with the outputs (OpenStreetMap is ODbL;
-Maxar Open Data and the xView2 baseline model are non-commercial): see
-[`LICENSES.md`](LICENSES.md). Report a vulnerability privately: [`SECURITY.md`](SECURITY.md).
+Code: [Apache 2.0](LICENSE). Public data keeps its own terms, some of them
+non-commercial: [LICENSES.md](LICENSES.md). Found a security problem? Please
+[report it privately](SECURITY.md).

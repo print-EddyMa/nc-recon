@@ -243,6 +243,8 @@ def _read(name: str):
     import pandas as pd
 
     p = derived_dir() / f"{name}.parquet"
+    if not p.exists():          # a new copy has no corpus; the disaster list ships with the code
+        p = Path(__file__).resolve().parents[4] / "config" / f"{name}.parquet"
     return pd.read_parquet(p) if p.exists() else None
 
 

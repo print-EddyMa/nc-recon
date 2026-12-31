@@ -398,6 +398,16 @@ def delete_area(area: str) -> list[str]:
     return removed
 
 
+def can_read_imagery() -> bool:
+    """False on a copy started with plain ./run.sh, which leaves the models' packages out."""
+    from importlib.util import find_spec
+
+    return bool(find_spec("torch") or find_spec("onnxruntime"))
+
+
+NO_MODELS = "this copy cannot read imagery yet: stop it and start it again with ./run.sh --models. Counts and drills work without it"
+
+
 def submit(event: str, name: str, lon: float, lat: float, half_m: float = 800.0, owner: str | None = None) -> Job:
     from .geodesy import assert_lonlat_in_us
     from .plan.events import load_events
@@ -408,6 +418,8 @@ def submit(event: str, name: str, lon: float, lat: float, half_m: float = 800.0,
         raise ValueError(f"unknown event {event}")
     if not 200 <= half_m <= 1500:
         raise ValueError("half_m must be 200-1500 m")
+    if not can_read_imagery():
+        raise ValueError(NO_MODELS)
     area = f"{slug(name)}_{uuid.uuid4().hex[:4]}"
     job = Job(id=uuid.uuid4().hex[:12], area=area, event=event, name=name.strip()[:60],
               lon=lon, lat=lat, half_m=half_m, owner=owner)
@@ -441,6 +453,8 @@ def submit_reassess(area: str) -> Job:
                               "(scripts/run.py ops-assess) so evaluation areas change deliberately")
     if not os.path.isdir(os.path.join(RAW_DIR, area)):
         raise ValueError("the imagery for this area is no longer stored; run a new assessment instead")
+    if not can_read_imagery():
+        raise ValueError(NO_MODELS)
     lon, lat = aoi.center
     job = Job(id=uuid.uuid4().hex[:12], area=area, event=ev.id, name=area_name(area), lon=lon, lat=lat,
               half_m=0.0, kind="reassess")
@@ -467,11 +481,17 @@ def recent(n: int = 20) -> list[Job]:
     return sorted(_jobs.values(), key=lambda j: -j.created)[:n]
 
 
-def prune_orphans() -> list[str]:
-    """At startup: drop OPS registry entries whose assessment never finished
-    (e.g. the server restarted mid-job). Nothing runs at that point."""
+def prune_orphans(interrupted: list[str]) -> list[str]:
+    """At startup: drop the areas of the jobs a restart just interrupted (ids
+    from `restore`), if they never got a result. No other area is touched: a
+    results folder that is missing, on another disk or half restored must never
+    cost a county its imagery or its list of areas."""
     from . import OPS_OUT
     from .plan.events import load_events
+
+    areas = {_jobs[i].area for i in interrupted if i in _jobs and _jobs[i].kind == "assess"}
+    if not areas:
+        return []                                    # and no call to FEMA on an ordinary start
 
     out = OPS_OUT
     removed = []
@@ -481,7 +501,7 @@ def prune_orphans() -> list[str]:
         return removed
     for ev in evs.values():
         for aid, a in list(ev.aois.items()):
-            if a.role == "OPS" and not os.path.exists(os.path.join(out, f"{aid}.geojson")):
+            if aid in areas and a.role == "OPS" and not os.path.exists(os.path.join(out, f"{aid}.geojson")):
                 try:
                     delete_area(aid)
                     removed.append(aid)

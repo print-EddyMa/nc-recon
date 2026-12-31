@@ -18,6 +18,7 @@ from typing import Any
 
 from .. import DISCLAIMER, OPS_OUT
 from ..analyze.classes import FEMA, FEMA_LABEL
+from . import words
 from .aggregate import SUPPRESS
 
 SCHEMA = "ncrecon.index/1"
@@ -98,6 +99,8 @@ def record(area: str) -> dict[str, Any] | None:
     aoi = run.get("aoi") or {}
     hazards = _hazards(fc, rsp)
     na = run.get("not_assessed") or {}
+    remote = words.rates_homes(hazards)              # elsewhere imagery only says where to look
+    signs = sum(int((run.get("counts") or {}).get(c) or 0) for c in words.SIGNS)
     return {
         "schema": SCHEMA, "area": area, "name": aoi.get("name") or re.sub(r"_[0-9a-f]{4}$", "", area).replace("_", " ").title(),
         "status": "preliminary", "role": role,
@@ -108,8 +111,9 @@ def record(area: str) -> dict[str, Any] | None:
         "imagery": {"before": _img(run, "pre"), "after": _img(run, "post")},
         "buildings": {"assessed": len(probs), "not_assessed": na.get("total") if isinstance(na, dict) else na,
                       "needs_review": run.get("n_needs_review")},
-        "damage": dmg,
-        "major_or_destroyed": {"expected": sev_exp, "range_80": sev_r},
+        "damage": dmg if remote else None,
+        "major_or_destroyed": {"expected": sev_exp, "range_80": sev_r} if remote else None,
+        "look_first": None if remote else {"buildings_with_damage_signs": _suppress(signs), "note": words.LOOK_FIRST},
         "access": {"road_segments_blocked": roads.get("blocked"), "road_segments_debris_possible": roads.get("debris"),
                    "bridges_unverified": roads.get("bridge"),
                    "people_cut_off": {"known_blocks": _suppress((cut.get("known_blocks") or {}).get("isolated_people_est")),
@@ -117,12 +121,13 @@ def record(area: str) -> dict[str, Any] | None:
                                           (cut.get("plus_debris") or {}).get("isolated_people_est"))}}
         if acc else None,
         "debris_cubic_yards": {k: (summ.get("debris_cy") or {}).get(k) for k in ("low", "high")}
-        if summ.get("debris_cy") else None,
+        if remote and summ.get("debris_cy") else None,
         "building_loss_usd": {k: (summ.get("building_loss_usd") or {}).get(k) for k in ("low", "high")}
-        if summ.get("building_loss_usd") else None,
+        if remote and summ.get("building_loss_usd") else None,
         "validation": validation_note(hazards, "public"),
-        "method": "Per-building probabilities of FEMA's five damage levels from public before and after imagery, "
-                  "building footprints and lidar; expected counts are sums of probabilities with an 80% range. "
+        "method": ("Per-building probabilities of FEMA's five damage levels from public before and after imagery, "
+                   "building footprints and lidar; expected counts are sums of probabilities with an 80% range. "
+                   if remote else "Public before and after imagery, building footprints and lidar, read for signs of damage. ") +
                   "Roads from OpenStreetMap. Preliminary until verified on the ground.",
         "public_tracts": f"/ops/areas/{area}/public.geojson",
         "disclaimer": DISCLAIMER,
@@ -139,5 +144,5 @@ def listing() -> dict[str, Any]:
             r = record(stem)
             if r:
                 out.append({k: r[k] for k in ("area", "name", "status", "event", "state", "county", "hazards",
-                                              "assessed_utc", "buildings", "major_or_destroyed")})
+                                              "assessed_utc", "buildings", "major_or_destroyed", "look_first")})
     return {"schema": SCHEMA, "areas": out, "disclaimer": DISCLAIMER}
