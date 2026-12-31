@@ -71,9 +71,9 @@ export function LoadFile({ st, onState }: { st: CountState; onState: (s: CountSt
           {(!got.columns.level || !got.columns.lat || !got.columns.lon) && (
             <p className="mt-2 text-ink">{got.columns.level ? "No column with coordinates was found. Results need a home code to be placed." : "Which column holds the damage level?"}</p>
           )}
-          <div className="mt-2 grid grid-cols-3 gap-2">
+          <div className="mt-2 grid grid-cols-2 gap-2">
             {ROLE.map(([k, label]) => (
-              <label key={k} className="min-w-0 text-xs">
+              <label key={k} className={`min-w-0 text-xs ${k === "level" ? "col-span-2" : ""}`}>
                 {label}
                 <select className="field mt-1 w-full" value={got.columns[k] ?? ""} onChange={(e) => change({ columns: { ...ask.columns, [k]: e.target.value } })}>
                   <option value="">None</option>

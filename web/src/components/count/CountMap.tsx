@@ -47,7 +47,8 @@ export function CountMap({
   useEffect(() => {
     if (!ready || !box) return;
     const [w, s, e, n] = box.split(",").map(Number);
-    mapRef.current?.fitBounds([[w, s], [e, n]], { padding: 44, maxZoom: close ? 17.5 : 18, duration: 0 });
+    // the right side stays clear of the zoom buttons
+    mapRef.current?.fitBounds([[w, s], [e, n]], { padding: { top: 40, bottom: 40, left: 40, right: 72 }, maxZoom: close ? 17.5 : 18, duration: 0 });
   }, [ready, mapRef, box, close]);
 
   useEffect(() => {

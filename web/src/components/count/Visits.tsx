@@ -8,6 +8,7 @@ import {
   OUTCOME_LABEL,
   outcomeHex,
   recordVisit,
+  Refused,
   savedList,
   saveList,
   sendProblem,
@@ -61,7 +62,10 @@ export function Visits({ join, canRate, onLeave }: { join?: { id: string; crew: 
       setErr(null);
       if (!saveList(next)) setErr("This phone will not keep the list. Keep this page open.");
     } catch (e) {
-      if (navigator.onLine) setErr((e as Error).message);
+      // no signal, or the server is down: a kept list goes on working, so only
+      // a phone without one needs to hear about it
+      const said = e instanceof Refused && e.status < 500 ? e.message : null;
+      setErr(said ?? (savedList() ? null : "No connection yet. Open this link once with signal, and the list stays on this phone."));
     }
   }, [id, crew]);
   useEffect(() => {

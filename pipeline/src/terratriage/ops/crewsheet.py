@@ -155,7 +155,7 @@ def cards(cid: str) -> str:
             mh = str(h["what"]).startswith("RES2")
             lv, blocked = ans[h["id"]]
             see = ratings.BLOCKED[doc["drill"]] if blocked else ratings.card(doc["drill"], lv, mh, h["id"])
-            by.append(f'<div class="card"><b>{h["code"]}</b> <small>crew {s["crew"]}. {"Manufactured home" if mh else "House"}'
+            by.append(f'<div class="card"><b>{h["code"]}</b> <small><b>DRILL</b> crew {s["crew"]}. {"Manufactured home" if mh else "House"}'
                       f'{"" if str(h["what"]).startswith("RES") or not h["what"] else ", " + e(h["what"])}</small><p>{e(see)}</p></div>')
     return _page(f"DRILL cards: {doc['name']}",
                  f'<p class="drill">{DRILL}</p><h1>{e(doc["name"])}: wave {w["n"]}, {len(by)} cards</h1>'

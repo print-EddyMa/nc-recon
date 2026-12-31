@@ -16,7 +16,8 @@ import {
   LEVEL_LABEL,
   LEVELS,
   loadFieldSummary,
-  loadMe,
+  loadMeInField,
+  savedMe,
   loadNearby,
   loadReports,
   onOutboxChange,
@@ -75,11 +76,11 @@ export default function Field({ join }: { join?: { id: string; crew: number } })
   // a crew on a count gets its visit list first; everyone else never sees that tab
   const [visits, setVisits] = useState(() => !!join || !!savedList());
   const [tab, setTab] = useState<Tab>(visits ? "visits" : "new");
-  const [me, setMe] = useState<Me | null | "none">(null);
+  const [me, setMe] = useState<Me | null | "none">(savedMe);
   const outbox = useOutbox();
   useEffect(() => {
     // an open server answers without a key; otherwise /me needs one
-    loadMe().then(setMe, () => setMe("none"));
+    void loadMeInField().then(setMe);
   }, []);
 
   if (me === null)

@@ -117,7 +117,7 @@ async function ask<T>(path: string, body?: unknown): Promise<T> {
   if (!r.ok) throw await problem(r);
   return (await r.json()) as T;
 }
-class Refused extends Error {
+export class Refused extends Error {
   status: number;
   constructor(status: number, msg: string) {
     super(msg);

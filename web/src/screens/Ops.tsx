@@ -545,9 +545,9 @@ function MapNotice({ children }: { children: ReactNode }) {
 /** The fusion step's review codes, in words. */
 function reviewWhy(code: string): string {
   if (code.startsWith("LOW_CONFIDENCE")) return "the imagery is not clear enough to be sure";
-  if (code.startsWith("UNCALIBRATED_SEVERE_CALL")) return "every Major or Destroyed call is checked by a person";
-  if (code.startsWith("NONADJACENT")) return "the evidence points to two very different levels";
-  if (code.startsWith("PREDICTION_SET")) return "several levels are still possible";
+  if (code.startsWith("UNCALIBRATED_SEVERE_CALL")) return "the strongest damage signs are always checked by a person";
+  if (code.startsWith("NONADJACENT")) return "the evidence disagrees";
+  if (code.startsWith("PREDICTION_SET")) return "the imagery could be read more than one way";
   if (code.startsWith("NOT_ASSESSED")) return "no building outline, so the imagery was not read";
   if (code.startsWith("DAMAGED_LEVEL_NOT_SET")) return "looks damaged: set the level";
   if (code.startsWith("POSSIBLE_DAMAGE")) return "some signs of damage";
@@ -730,14 +730,15 @@ function AreaInspector({
               fc={fc}
               queue={queue}
               onReview={() => onTab("review")}
+              count={
+                p.aoi.role !== "TEST" && (
+                  <a href={`#/count/in/${areaId}`} className={btnClass(rates ? "secondary" : "primary", "md", "mt-4 w-full")}>
+                    Count the damaged homes
+                  </a>
+                )
+              }
               checks={<VerdictLine key={`v-${reload}`} area={areaId} onOpen={() => onTab("checks")} />}
             />
-            {p.aoi.role !== "TEST" && (
-              <a href={`#/count/in/${areaId}`} className="flex items-center gap-2 border-b border-line py-3 text-sm font-semibold text-ink hover:underline">
-                <Icon name="chevron" className="h-3.5 w-3.5 text-ink-faint" />
-                Count the damaged homes
-              </a>
-            )}
             <Section id="respond" title="Response plan" tab={tab} onTab={onTab}>
               <Respond key={`respond-${reload}`} areaId={areaId} onFocus={onFocus} rates={rates} />
             </Section>
@@ -748,7 +749,7 @@ function AreaInspector({
               <ChecksPanel key={`checks-${reload}`} area={areaId} />
               {hasChecks && <div className="mt-6"><References key={`refs-${reload}`} areaId={areaId} /></div>}
               <div className="mt-2">
-                <FemaPanel key={`fema-${reload}`} areaId={areaId} />
+                <FemaPanel key={`fema-${reload}`} areaId={areaId} rates={rates} />
               </div>
             </Section>
           </>
@@ -807,11 +808,13 @@ function AreaOverview({
   fc,
   queue,
   onReview,
+  count,
   checks,
 }: {
   fc: OpsCollection;
   queue: OpsProps[];
   onReview: () => void;
+  count: ReactNode;
   checks: ReactNode;
 }) {
   const p = fc.properties;
@@ -887,11 +890,13 @@ function AreaOverview({
           ))}
         </tbody>
       </table>}
+      {!rates && count}
       {queue.length > 0 && (
-        <Button className="mt-4 w-full" variant="primary" onClick={onReview}>
+        <Button className={`${rates ? "mt-4" : "mt-2"} w-full`} variant={rates ? "primary" : "secondary"} onClick={onReview}>
           {rates ? `Review ${n0(queue.length)} uncertain calls` : `Look at ${n0(queue.length)} buildings in the photos`}
         </Button>
       )}
+      {rates && count}
       <div className="mt-4 border-t border-line">
         {checks}
         <Disclosure title={rates ? "About these numbers" : "About this imagery"}>
@@ -1024,7 +1029,7 @@ const REVIEW_PAGE = 150;
 /** What FEMA has approved in the ZIP codes this area touches, beside what the
  * assessment expects there. Folded by default: it is context for a later
  * stage of an event, and it is easy to over-read. */
-function FemaPanel({ areaId }: { areaId: string }) {
+function FemaPanel({ areaId, rates }: { areaId: string; rates: boolean }) {
   const [ref, setRef] = useState<FemaReference | null | "none">(null);
   const [open, setOpen] = useState(false);
   // OpenFEMA is a network source: offline it is never asked for
@@ -1060,12 +1065,12 @@ function FemaPanel({ areaId }: { areaId: string }) {
           ) : (
             <table className="tnum w-full text-[13px]">
               <caption className="sr-only">
-                Homes this assessment expects at Major or Destroyed, and FEMA owner approvals, by ZIP code
+                Homes in this area and FEMA owner approvals, by ZIP code
               </caption>
               <thead>
                 <tr className="text-xs text-ink-faint">
                   <th className="text-left font-medium">ZIP</th>
-                  <th className="text-right font-medium" title="Homes assessed in this area with that ZIP, and how many are expected at Major or Destroyed">
+                  <th className="text-right font-medium" title="Homes assessed in this area with that ZIP">
                     This area
                   </th>
                   <th className="text-right font-medium" title="Owner households FEMA approved in the whole ZIP code">
@@ -1081,8 +1086,8 @@ function FemaPanel({ areaId }: { areaId: string }) {
                   <tr key={z.zip} className="border-t border-line align-top">
                     <td className="py-1.5 font-mono text-ink">{z.zip}</td>
                     <td className="py-1.5 text-right font-mono text-ink">
-                      ~{n0(z.expected_major_plus)} ≥ Major
-                      <div className="text-xs text-ink-faint">of {n0(z.homes_assessed)} homes</div>
+                      {rates ? `~${n0(z.expected_major_plus)} ≥ Major` : `${n0(z.homes_assessed)} homes`}
+                      {rates && <div className="text-xs text-ink-faint">of {n0(z.homes_assessed)} homes</div>}
                     </td>
                     <td className="py-1.5 text-right font-mono text-ink">
                       {z.fema?.owners ? n0(z.fema.owners.approved) : "n/a"}
@@ -2098,7 +2103,7 @@ function OpsMap({
         }),
       );
     }
-    if (resp && !view3d) out.push(...responseLayers(resp, setHoverR));
+    if (resp && !view3d) out.push(...responseLayers(resp, setHoverR, rates));
     return out;
     // SELECT and LABELED follow `dark`
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2220,6 +2225,7 @@ const str = (v: unknown) => (v == null ? "" : String(v));
 function responseLayers(
   resp: ResponseLayers,
   onHover: (h: { x: number; y: number; title: string; sub: string } | null) => void,
+  rates: boolean,
 ) {
   const by = (k: string) => resp.features.filter((f) => f.properties.layer === k);
   const hover = (title: (f: RF) => string, sub: (f: RF) => string) => (info: PickingInfo) => {
@@ -2322,7 +2328,7 @@ function responseLayers(
       onHover: hover(
         (f) => `Search priority ${str(f.properties.priority)} · ${str(f.properties.usng_1km)}`,
         (f) =>
-          `${Math.round(Number(f.properties.people_in_severe_expected ?? 0))} people in severe damage · ${Math.round(
+          !rates ? "Most damage signs in imagery first" : `${Math.round(Number(f.properties.people_in_severe_expected ?? 0))} people in severe damage · ${Math.round(
             Number(f.properties.major_or_destroyed_expected ?? 0),
           )} buildings at Major or Destroyed`,
       ),

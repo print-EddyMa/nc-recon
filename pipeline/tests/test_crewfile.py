@@ -70,6 +70,20 @@ def test_a_record_corrected_in_the_form_is_corrected_here(out):
     assert a["id"] not in calls() and calls()[b["id"]]["level"] == "major"
 
 
+def test_a_pin_on_a_home_another_crew_coded_is_asked():
+    homes = crewfile.Homes([["a", -82.4, 35.6, ""], ["b", -82.4 + 25 / 90600, 35.6, ""], ["c", -82.39, 35.6, ""]], {"a": "R1A", "b": "R1B"})
+    head = "GlobalID,Structural Damage,Damage Comments,y,x\n"
+    text = head + "1,Structure - Major,R1A roof,35.6,-82.4\n2,Structure - Unaffected,,35.6,-82.39998\n"
+    got = crewfile.sort_out(text, homes, "2026-01-01T00:00:00Z")
+    assert [(t["home"], t["level"]) for t in got["take"]] == [("a", "major")]     # not overwritten by the house next door
+    r = got["ask"][0]
+    assert [h["id"] for h in r["homes"]] == ["a", "b"]
+    got = crewfile.sort_out(text, homes, "2026-01-01T00:00:00Z", picks={r["src"]: "b"})
+    assert not got["ask"] and {t["home"]: t["level"] for t in got["take"]} == {"a": "major", "b": "no_damage"}
+    same = crewfile.sort_out(text.replace("Unaffected", "Major"), homes, "2026-01-01T00:00:00Z")
+    assert not same["ask"]                                                        # two crews agree: nothing to ask
+
+
 def test_a_home_nobody_drew_never_counts(out):
     doc, homes = out
     drawn = {h["id"] for h in homes}

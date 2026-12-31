@@ -333,8 +333,7 @@ def sort_out(text: str, homes: Homes, drawn_utc: str, *, col: dict[str, str | No
         if kind == "home":
             out["take"].append({**rec, "home": hit, "by": "code" if homes.codes[hit] in _said(words) else "pin"})
         elif kind == "ask":
-            out["ask"].append({**rec, "homes": [{"id": h, "code": homes.codes.get(h), "what": homes.homes[homes.at[h]][3],
-                                                 "feet": p and round(homes.metres(homes.at[h], p) * 3.28084)} for h in hit]})
+            out["ask"].append(_ask(rec, hit, homes, p))
         elif kind == "off":
             if hit <= OFF_LIST_M:
                 out["off"].append(rec)
@@ -345,8 +344,33 @@ def sort_out(text: str, homes: Homes, drawn_utc: str, *, col: dict[str, str | No
         else:
             out[kind] += 1
     out["take"] += _share_out(among, homes, {r["home"] for r in out["take"]})
+    # one crew typed a home's code, and another record without a code landed on
+    # the same home with a different level: more likely the house next door
+    typed = {r["home"]: r["level"] for r in out["take"] if r["by"] == "code"}
+    keep = []
+    for r in out["take"]:
+        if r["by"] in ("pin", "group") and r["lon"] is not None and typed.get(r["home"], r["level"]) != r["level"]:
+            p = (r["lon"], r["lat"])
+            hit = [r["home"]] + [h for h in homes._near(p) if h != r["home"] and homes.metres(homes.at[h], p) <= NEAR_M]
+            pick = (picks or {}).get(r["src"])
+            if pick == "none" or (pick in hit and pick not in homes.codes):
+                out["undrawn"] += 1
+                continue
+            if pick in hit:
+                keep.append({**r, "home": pick})
+                continue
+            if len(hit) > 1:
+                out["ask"].append(_ask({k: v for k, v in r.items() if k not in ("home", "by")}, hit, homes, p))
+                continue
+        keep.append(r)
+    out["take"] = keep
     out["coded"] = sum(r["by"] == "code" for r in out["take"])
     return out
+
+
+def _ask(rec: dict[str, Any], hit: list[str], homes: Homes, p: tuple[float, float] | None) -> dict[str, Any]:
+    return {**rec, "homes": [{"id": h, "code": homes.codes.get(h), "what": homes.homes[homes.at[h]][3],
+                              "feet": p and round(homes.metres(homes.at[h], p) * 3.28084)} for h in hit]}
 
 
 def _share_out(recs: list[tuple[dict, tuple[float, float], list[str]]], homes: Homes, full: set[str]) -> list[dict[str, Any]]:

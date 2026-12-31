@@ -40,6 +40,10 @@ self.addEventListener("message", (e) => {
     (async () => {
       const missing = (await Promise.all([HOME, ...app].map((u) => keep(APP, u)))).filter((ok) => !ok).length;
       e.ports[0]?.postMessage({ app: missing });
+      if (app.length && !missing) {
+        const a = await caches.open(APP); // files of an older version, now replaced
+        for (const r of await a.keys()) if (r.url !== HOME && !app.includes(r.url)) await a.delete(r);
+      }
       const c = await caches.open(MAPS);
       const want = new Set(maps);
       for (const r of await c.keys()) if (TILE.test(new URL(r.url).pathname) && !want.has(r.url)) await c.delete(r);

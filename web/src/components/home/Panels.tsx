@@ -324,7 +324,7 @@ export function NowPanel({
         </Group>
       ) : null}
       {(areas === null || placed.length > 0 || areasErr) && (
-        <Group title="Assessed places" note="Major or Destroyed">
+        <Group title="Assessed places">
           {areasErr && !areas ? (
             <p className="py-2 text-[13px] text-ink-dim">The assessment service is not answering.</p>
           ) : !areas ? (
@@ -433,7 +433,7 @@ export function DisasterPanel({
         </Group>
       )}
       {here.length > 0 && (
-        <Group title="Assessed places" note="Major or Destroyed">
+        <Group title="Assessed places">
           <AreaRows areas={here} />
         </Group>
       )}
@@ -562,7 +562,7 @@ export function PlacePanel({
         }
       />
       {here.length > 0 && (
-        <Group title="Assessed here" note="Major or Destroyed">
+        <Group title="Assessed here">
           <AreaRows areas={here} />
         </Group>
       )}

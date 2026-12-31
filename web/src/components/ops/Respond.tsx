@@ -169,7 +169,7 @@ export default function Respond({
         <Block title="Water and power" note={undefined}>
           <ul className="divide-y divide-line border-y border-line">
             {(r.water?.systems ?? []).map((w) => (
-              <WaterRow key={w.pwsid} w={w} />
+              <WaterRow key={w.pwsid} w={w} rates={rates} />
             ))}
             {r.water?.private_wells && r.water.private_wells.residential_buildings > 0 && (
               <li className="py-1.5 text-[13px]">
@@ -473,7 +473,7 @@ function utilityName(raw: string): string {
 }
 
 type WaterSystem = NonNullable<ResponseProducts["water"]>["systems"][number];
-function WaterRow({ w }: { w: WaterSystem }) {
+function WaterRow({ w, rates }: { w: WaterSystem; rates: boolean }) {
   const [open, setOpen] = useState(false);
   const risk = w.status === "at_risk";
   return (
@@ -492,7 +492,7 @@ function WaterRow({ w }: { w: WaterSystem }) {
       {open && (
         <div className="space-y-0.5 pb-2 pl-5 text-xs text-ink-dim">
           <p>
-            {n0(w.buildings_assessed_inside)} buildings read inside · ~{n0(w.major_or_destroyed_expected)} at Major or Destroyed ·{" "}
+            {n0(w.buildings_assessed_inside)} buildings read inside · {rates && `~${n0(w.major_or_destroyed_expected)} at Major or Destroyed · `}
             <span className="font-mono">{w.pwsid}</span>
           </p>
           {w.reasons.map((x) => (
