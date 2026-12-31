@@ -113,7 +113,9 @@ The true number was 64.
   nothing else. In Swannanoa, rescue teams marked 93 homes Major or Destroyed inside
   the assessed area. 78 are on the list the count is drawn from, 7 are there but not
   as homes, and 8 are not there at all. That is one place, measured with
-  `pipeline/scripts/list_gaps.py`, so do not read 16% as a general rate. Crews can
+  `pipeline/scripts/list_gaps.py`, so do not read 16% as a general rate. It is also a least number: a point counts as
+  on the list when a listed home is within 25 m, so a missing house beside a listed
+  one is not noticed. Crews can
   report homes that are not on the list, and those are shown beside the number, never
   inside it.
 - **Homes nobody can reach.** With 10% out of reach, the range in counties went from
@@ -151,7 +153,13 @@ The true number was 64.
 
 - **No signal, or the server is down.** A crew's list and its map stay on the phone,
   the page opens without a connection, and results wait and send themselves. Tested
-  by stopping the server, reloading the page, rating homes and starting it again.
+  by stopping the server, reloading the page, rating homes with a photo and starting it
+  again, on the same layout as ncrecon.com. In a Chromium browser only: an iPhone has
+  not been tried yet.
+- **Federal sites hang.** Outside sources that accept a connection and never answer
+  used to fill the server until no crew could save. Now part of the server is kept for
+  crews. With every outside source hanging and 80 people on the map, 60 of 60 results
+  saved, the slowest in 0.1 seconds (`pipeline/scripts/feeds_stall.py`).
 - **The server dies while crews are sending.** `pipeline/scripts/count_stress.py`
   sends results from many crews at one internet address and kills the server without
   warning. 10 crews with two kills and 20 crews with one: 160 homes each time, none

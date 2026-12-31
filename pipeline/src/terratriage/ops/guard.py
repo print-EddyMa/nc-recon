@@ -208,6 +208,59 @@ class BodyLimit:
         await send({"type": "http.response.body", "body": body})
 
 
+THREADS = 100            # requests the server works on at once
+OTHERS = 64              # of those, the most that anything but crew work may hold
+
+
+def crew_work(path: str) -> bool:
+    """What a crew in the field, or the person running a count, cannot do
+    without. None of these waits on an outside source."""
+    if path in ("/health", "/ops/me") or path.startswith("/ops/field/reports"):
+        return True
+    return path.startswith("/ops/count/") and path != "/ops/count/preview" and not path.endswith((".html", ".zip"))
+
+
+class Reserve:
+    """ASGI: keep room for crews. When federal sites hang, everyone looking at
+    the map ends up waiting inside the server; without this they fill it, and
+    no crew can save a result."""
+
+    def __init__(self, app, others: int = OTHERS, wait_s: float = 10.0) -> None:
+        self.app, self.others, self.wait_s = app, others, wait_s
+        self._room = None
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or crew_work(str(scope.get("path") or "")):
+            return await self.app(scope, receive, send)
+        import asyncio
+
+        if self._room is None or self._loop is not asyncio.get_running_loop():
+            self._loop, self._room = asyncio.get_running_loop(), asyncio.Semaphore(self.others)
+        room = self._room
+        try:
+            await asyncio.wait_for(room.acquire(), self.wait_s)
+        except TimeoutError:
+            body = b'{"detail":"the server is busy, try again in a moment"}'
+            await send({"type": "http.response.start", "status": 503,
+                        "headers": [(b"content-type", b"application/json"), (b"retry-after", b"10"), (b"cache-control", b"no-store"),
+                                    (b"content-length", str(len(body)).encode())]})
+            return await send({"type": "http.response.body", "body": body})
+        held = True
+
+        async def out(m):                    # the work is done once the answer starts; a slow reader holds nothing
+            nonlocal held
+            if held and m["type"] == "http.response.start":
+                held = False
+                room.release()
+            await send(m)
+
+        try:
+            await self.app(scope, receive, out)
+        finally:
+            if held:
+                room.release()
+
+
 class _TooLarge(Exception):
     pass
 

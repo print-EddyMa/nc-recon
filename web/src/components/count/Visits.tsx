@@ -145,7 +145,7 @@ export function Visits({ join, canRate, onLeave }: { join?: { id: string; crew: 
             {done} of {homes.length} homes done
           </span>
         )}
-        {unsent > 0 && (sendProblem() ? `, ${unsent} not sent` : `, ${unsent} waiting for signal`)}
+        {unsent > 0 && (sendProblem() ? `, ${unsent} not sent` : `, ${unsent} waiting to send`)}
       </p>
       {unsent > 0 && sendProblem() && <p className="mt-1 text-[13px] text-st-bad">Not sent: {sendProblem()}. The results are safe on this phone.</p>}
       {err && <p className="mt-1 text-[13px] text-st-warn">{err}</p>}

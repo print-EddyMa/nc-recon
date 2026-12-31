@@ -76,7 +76,10 @@ cd pipeline
 5. Update `BIAS_AUDIT.md` with stratified results.
 
 ## Reading the output
-* Headline totals: **expected counts with the 80% range**.
+* After a flood or wind: imagery gives **no level and no total**, only where to look
+  first. The number to report comes from visits (docs/count/METHOD.md).
+* After a wildfire: **expected counts with the 80% range**, an estimate until crews
+  have been.
 * `needs_review` + reasons: why a human must look. Until calibration every
   Major/Destroyed call is reviewed.
 * "Evidence unavailable": what could not be checked (e.g. no water-surface

@@ -80,7 +80,8 @@ export async function loadMeInField(): Promise<Me | "none"> {
     return "none";
   }
   if (!r?.ok) return savedMe() ?? { name: "", role: "inspector", key_id: null };
-  const me = (await r.json()) as Me;
+  const me = (await r.json().catch(() => null)) as Me | null;
+  if (!me?.role) return savedMe() ?? { name: "", role: "inspector", key_id: null }; // a wifi sign-in page, not our server
   try {
     localStorage.setItem(ME, JSON.stringify(me));
   } catch {

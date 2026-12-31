@@ -279,7 +279,7 @@ export async function sendVisits(): Promise<void> {
       } catch (e) {
         // refused for good (the count is finished, the home is not on it): keep it and say why.
         // No signal, no key or a busy server: say so, and try again later.
-        why = e instanceof Refused ? e.message : null;
+        why = e instanceof Refused && e.status < 500 ? e.message : null; // a server that is down is only a wait
         if (e instanceof Refused && [400, 404, 409, 422].includes(e.status))
           if (batch.length > 1) size = 1; // one bad result must not hold back the good ones sent with it
           else write(OUT, waiting().map((w) => (ids.has(w.id) ? { ...w, error: e.message } : w)));
